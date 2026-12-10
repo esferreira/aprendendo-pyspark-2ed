@@ -27,7 +27,8 @@ jobs:
       - name: Instalar dependencias com versoes travadas
         run: uv sync --frozen
 
-      - name: Validar gerador de dados e rodar suite de testes
+      - name: Validar ambiente, gerador sintetico e suite do gabarito
         run: |
+          uv run python -m aprendendo_pyspark.verificar_ambiente
           uv run python dados/gerar_dados.py
-          uv run pytest -v
+          uv run pytest --gabarito -v

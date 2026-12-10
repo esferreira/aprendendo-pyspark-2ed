@@ -1,8 +1,11 @@
 """Fabrica de sessao Spark padronizada para execucao local e testes."""
 
 import os
+from pathlib import Path
 import sys
 from pyspark.sql import SparkSession
+
+PASTA_CONF_PADRAO = Path(__file__).resolve().parents[2] / "conf"
 
 
 def criar_sessao(
@@ -19,6 +22,8 @@ def criar_sessao(
     """
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
+    if PASTA_CONF_PADRAO.exists():
+        os.environ.setdefault("SPARK_CONF_DIR", str(PASTA_CONF_PADRAO))
 
     sessao = (
         SparkSession.builder.appName(nome_app)

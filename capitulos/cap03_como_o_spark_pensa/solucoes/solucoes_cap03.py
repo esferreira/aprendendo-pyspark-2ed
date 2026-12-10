@@ -6,6 +6,8 @@ Cada funcao traz o 'porque' das decisoes arquiteturais alem do codigo em si.
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
+from aprendendo_pyspark.diagnostico import plano_fisico
+
 
 def filtrar_pedidos_entregues_com_total(df_pedidos: DataFrame) -> DataFrame:
     """(Verde) Filtra pedidos entregues e calcula valor_total sem gerar shuffle.
@@ -44,14 +46,13 @@ def resumo_faturamento_por_regiao(df_pedidos: DataFrame) -> DataFrame:
 def auditar_particoes_sul(df_pedidos: DataFrame) -> dict[str, object]:
     """(Vermelho) Filtra Sul sem repartition e audita particoes no proprio cluster.
 
-    Por que funciona tanto no Classic quanto no Spark Connect: `spark_partition_id()`
-    e `countDistinct` rodam como expressoes SQL no motor sem tocar `df.rdd`.
+    Por que funciona sem _jdf nem .rdd: usa a API publica `plano_fisico(df)`
+    baseada em `explain()` e expressoes SQL nativas (`spark_partition_id()`).
     """
     df_sul = df_pedidos.filter(F.col("regiao") == "Sul")
 
-    # Inspeciona o plano fisico do filtro para comprovar ausencia de Exchange.
-    plano_filtro = df_sul._jdf.queryExecution().simpleString()
-    houve_shuffle = "Exchange" in plano_filtro
+    # Inspeciona o plano fisico do filtro pela API publica para comprovar ausencia de Exchange.
+    houve_shuffle = "Exchange" in plano_fisico(df_sul)
 
     # Materializamos spark_partition_id() antes do groupBy porque funcoes
     # nao-deterministicas nao podem entrar diretamente dentro de agg(...).

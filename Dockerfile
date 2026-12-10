@@ -23,4 +23,4 @@ COPY capitulos ./capitulos
 
 RUN uv sync --frozen
 
-CMD ["uv", "run", "pytest", "-v"]
+CMD ["uv", "run", "pytest", "--gabarito", "-v"]

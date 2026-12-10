@@ -1,10 +1,12 @@
-"""Exemplo 06 do Capitulo 3: auditando codigo gerado por IA."""
+"""Exemplo 06 do Capitulo 3: auditando codigo gerado por IA com medicao justa."""
 
 from pathlib import Path
+import statistics
 import time
 
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
+from aprendendo_pyspark.formatacao import formatar_reais
 from aprendendo_pyspark.sessao import criar_sessao
 
 CAMINHO_DADOS = (
@@ -13,10 +15,7 @@ CAMINHO_DADOS = (
 
 
 def pipeline_suspeito_ia(df_pedidos: DataFrame) -> float:
-    """Versao tipica gerada por IA com 3 problemas sutis de arquitetura/performance."""
-    # Problema 1: repartition(200) cria shuffle antes mesmo de filtrar os dados.
     df_prep = df_pedidos.repartition(200)
-    # Problema 2: acoes count() de depuracao no meio do pipeline disparam o DAG inteiro.
     _ = df_prep.count()
 
     df_filtrado = df_prep.filter(
@@ -27,13 +26,11 @@ def pipeline_suspeito_ia(df_pedidos: DataFrame) -> float:
     df_valor = df_filtrado.withColumn(
         "valor_total", F.col("quantidade") * F.col("preco_unitario")
     )
-    # Problema 3: collect() traz tudo para o driver so para somar em Python puro.
     linhas = df_valor.select("valor_total").collect()
     return round(sum(float(r["valor_total"]) for r in linhas), 2)
 
 
 def pipeline_corrigido(df_pedidos: DataFrame) -> float:
-    """Versao corrigida: filtra antes, sem shuffle desnecessario, soma distribuida."""
     linha = (
         df_pedidos.filter(
             (F.col("regiao") == "Norte") & (F.col("status") == "entregue")
@@ -48,38 +45,66 @@ def pipeline_corrigido(df_pedidos: DataFrame) -> float:
     return float(linha["receita_norte"] or 0.0)
 
 
-def executar(spark: SparkSession | None = None) -> dict[str, object]:
-    """Executa ambas as versoes e compara resultado, tempo e contagem de Exchange."""
-    criada_localmente = spark is None
-    if spark is None:
-        spark = criar_sessao("cap03_ex06_desconfie_ia")
+def comparar_com_mediana(
+    spark: SparkSession, repeticoes: int = 5
+) -> dict[str, object]:
+    df_pedidos = (
+        spark.read.option("header", True)
+        .option("inferSchema", True)
+        .csv(str(CAMINHO_DADOS))
+    )
 
-    try:
-        df_pedidos = (
-            spark.read.option("header", True)
-            .option("inferSchema", True)
-            .csv(str(CAMINHO_DADOS))
-        )
+    # Aquecimento da JVM (descartado da medição para evitar viés a frio).
+    _ = pipeline_corrigido(df_pedidos)
+    _ = pipeline_suspeito_ia(df_pedidos)
 
-        t0 = time.perf_counter()
-        total_ia = pipeline_suspeito_ia(df_pedidos)
-        t1 = time.perf_counter()
+    tempos_ia: list[float] = []
+    tempos_corrigido: list[float] = []
+    total_ia = 0.0
+    total_corrigido = 0.0
 
-        total_corrigido = pipeline_corrigido(df_pedidos)
-        t2 = time.perf_counter()
+    for rodada in range(repeticoes):
+        if rodada % 2 == 0:
+            ordem = ("ia", "corrigido")
+        else:
+            ordem = ("corrigido", "ia")
 
-        return {
-            "total_ia": total_ia,
-            "tempo_ia_s": round(t1 - t0, 4),
-            "total_corrigido": total_corrigido,
-            "tempo_corrigido_s": round(t2 - t1, 4),
-        }
-    finally:
-        if criada_localmente:
-            spark.stop()
+        for alvo in ordem:
+            t0 = time.perf_counter()
+            if alvo == "ia":
+                total_ia = pipeline_suspeito_ia(df_pedidos)
+                tempos_ia.append(round(time.perf_counter() - t0, 4))
+            else:
+                total_corrigido = pipeline_corrigido(df_pedidos)
+                tempos_corrigido.append(round(time.perf_counter() - t0, 4))
+
+    mediana_ia = round(statistics.median(tempos_ia), 4)
+    mediana_corrigido = round(statistics.median(tempos_corrigido), 4)
+    razao = round(mediana_ia / max(mediana_corrigido, 1e-6), 1)
+
+    return {
+        "total_ia": total_ia,
+        "total_corrigido": total_corrigido,
+        "tempos_ia_s": tempos_ia,
+        "tempos_corrigido_s": tempos_corrigido,
+        "mediana_ia_s": mediana_ia,
+        "mediana_corrigido_s": mediana_corrigido,
+        "razao_mediana": razao,
+    }
 
 
 if __name__ == "__main__":
-    res = executar()
-    print(f"Versao IA        -> total=R$ {res['total_ia']:,.2f} | tempo={res['tempo_ia_s']:.4f} s")
-    print(f"Versao corrigida -> total=R$ {res['total_corrigido']:,.2f} | tempo={res['tempo_corrigido_s']:.4f} s")
+    spark = criar_sessao("cap03_ex06_desconfie_ia")
+    res = comparar_com_mediana(spark, repeticoes=5)
+    print(f"Tempos IA ({len(res['tempos_ia_s'])} execuções):        {res['tempos_ia_s']}")
+    print(f"Tempos corrigido ({len(res['tempos_corrigido_s'])} execuções): {res['tempos_corrigido_s']}")
+    print(
+        f"\nMediana versão IA:        {formatar_reais(res['total_ia'])} | "
+        f"{res['mediana_ia_s']:.4f} s"
+    )
+    print(
+        f"Mediana versão corrigida: {formatar_reais(res['total_corrigido'])} | "
+        f"{res['mediana_corrigido_s']:.4f} s"
+    )
+    print(f"Razão (IA / corrigida):   ~{res['razao_mediana']}x mais lenta")
+    spark.stop()

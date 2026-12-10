@@ -14,10 +14,10 @@ Porque **executar dados** e **validar o contrato lógico da consulta** são fase
 
 ### 2. Se `coalesce(2)` evita o *shuffle* completo enquanto `repartition(4)` força um *shuffle*, por que não usar `coalesce` em todos os casos?
 
-Porque `coalesce` só **reduz** partições juntando partições vizinhas no mesmo nó, sem redistribuir os registros por igual.
-- Se você tem 10 partições onde 1 partição gigante guarda 90% dos dados e reduz com `coalesce(2)`, essa partição gigante continuará concentrada em um único executor (assimetria / *skew*).
-- Além disso, `coalesce` com número menor que o paralelismo do *stage* anterior pode restringir quantas tarefas rodam em paralelo **antes** mesmo do ponto em que você chamou `coalesce`, se não houver *shuffle* entre eles.
-- Já `repartition` paga o preço do *shuffle* na rede justamente para **balancear** as linhas de forma uniforme entre as novas partições (ou agrupá-las por uma chave).
+Há dois motivos principais:
+
+1. **Perda de paralelismo no estágio anterior (motivo nº 1 em entrevistas):** como `coalesce` não cria uma fronteira de *shuffle*, o agrupamento de partições acontece no **mesmo *stage***. Se você escreve `df.filter(...).coalesce(1)` sem *shuffle* entre o filtro e o `coalesce(1)`, **o estágio inteiro roda em apenas 1 *task*** — ou seja, você estrangula até as operações anteriores que poderiam estar rodando em paralelo em dezenas de núcleos.
+2. **Assimetria e leitura remota:** `coalesce` apenas reduz o número de partições criando uma dependência estreita (ele não garante que tudo esteja no mesmo executor físico — uma *task* pode precisar ler blocos de partições vizinhas em outro nó). Se uma partição já era gigante (*skew*), ela continua gigante depois do `coalesce`. Já `repartition` paga o preço do *shuffle* justamente para **balancear** os dados entre as novas partições ou aumentar o paralelismo.
 
 ---
 

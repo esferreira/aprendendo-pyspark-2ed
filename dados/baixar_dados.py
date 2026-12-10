@@ -1,0 +1,122 @@
+"""Baixa conjuntos de dados abertos brasileiros com verificacao de tamanho e SHA-256.
+
+Os arquivos baixados ficam em `dados/abertos/` (ignorada pelo git em `.gitignore`).
+Consulte `dados/CATALOGO.md` para fonte oficial, licenca e perguntas de exploracao.
+
+Uso:
+    uv run python dados/baixar_dados.py
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+from pathlib import Path
+import urllib.request
+import zipfile
+
+PASTA_ABERTOS = Path(__file__).resolve().parent / "abertos" / "cvm_fundos"
+
+
+@dataclass(frozen=True)
+class ArquivoDataset:
+    nome: str
+    url: str
+    tamanho_esperado: int
+    sha256_esperado: str
+    extrair_zip: bool = True
+
+
+CONJUNTOS: list[ArquivoDataset] = [
+    ArquivoDataset(
+        nome="inf_diario_fi_202609.zip",
+        url="https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_202609.zip",
+        tamanho_esperado=11_638_951,
+        sha256_esperado="767baab2c7d11af44c959da984bcef0a33298a0f0b6af1e3f861a0f123ebc7bf",
+        extrair_zip=True,
+    ),
+    ArquivoDataset(
+        nome="inf_diario_fi_202610.zip",
+        url="https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_202610.zip",
+        tamanho_esperado=11_794_653,
+        sha256_esperado="947b7fd72e24a96c3dded4bd29ad83236ce5ac3592a3a9c58611f72720143c83",
+        extrair_zip=True,
+    ),
+    ArquivoDataset(
+        nome="inf_diario_fi_202611.zip",
+        url="https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_202611.zip",
+        tamanho_esperado=10_636_502,
+        sha256_esperado="bce6b2464a62a13cdac0a6e57b68d80b3ada0efd0579d55c2b4685e2c3a48676",
+        extrair_zip=True,
+    ),
+    ArquivoDataset(
+        nome="cad_fi.csv",
+        url="https://dados.cvm.gov.br/dados/FI/CAD/DADOS/cad_fi.csv",
+        tamanho_esperado=17_928_961,
+        sha256_esperado="f5f5b48ae063e97fbef59d5eca545299cd842ce01515aafa7c1c3be6141e140f",
+        extrair_zip=False,
+    ),
+]
+
+
+def calcular_sha256(caminho: Path) -> str:
+    h = hashlib.sha256()
+    with caminho.open("rb") as f:
+        for bloco in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def baixar_arquivo(item: ArquivoDataset, destino_dir: Path) -> Path:
+    destino_dir.mkdir(parents=True, exist_ok=True)
+    destino = destino_dir / item.nome
+
+    if destino.exists() and calcular_sha256(destino) == item.sha256_esperado:
+        print(f"[OK cache] {item.nome} ({destino.stat().st_size:,} bytes)")
+        if item.extrair_zip and destino.suffix.lower() == ".zip":
+            with zipfile.ZipFile(destino, "r") as zf:
+                for membro in zf.namelist():
+                    if not (destino_dir / membro).exists():
+                        zf.extract(membro, destino_dir)
+                        print(f"  -> extraido: {membro}")
+        return destino
+
+    print(f"[Baixando] {item.url}")
+    req = urllib.request.Request(item.url, headers={"User-Agent": "aprendendo-pyspark-2ed/1.0"})
+    with urllib.request.urlopen(req, timeout=120) as resp, destino.open("wb") as out:
+        while True:
+            bloco = resp.read(1024 * 256)
+            if not bloco:
+                break
+            out.write(bloco)
+
+    tamanho = destino.stat().st_size
+    digest = calcular_sha256(destino)
+
+    if tamanho != item.tamanho_esperado:
+        raise RuntimeError(
+            f"Tamanho inesperado para {item.nome}: {tamanho} != {item.tamanho_esperado}"
+        )
+    if digest != item.sha256_esperado:
+        raise RuntimeError(
+            f"Checksum SHA-256 invalido para {item.nome}: {digest} != {item.sha256_esperado}"
+        )
+
+    print(f"  -> salvo ({tamanho:,} bytes) | sha256={digest}")
+    if item.extrair_zip and destino.suffix.lower() == ".zip":
+        with zipfile.ZipFile(destino, "r") as zf:
+            zf.extractall(destino_dir)
+            print(f"  -> extraido(s): {', '.join(zf.namelist())}")
+    return destino
+
+
+def main() -> None:
+    print(f"Pasta de destino: {PASTA_ABERTOS}\n")
+    for item in CONJUNTOS:
+        baixar_arquivo(item, PASTA_ABERTOS)
+    total_csv = sum(p.stat().st_size for p in PASTA_ABERTOS.glob("*.csv"))
+    print(f"\nConcluido! Total em CSVs prontos para leitura: {total_csv / (1024 * 1024):.1f} MB")
+
+
+if __name__ == "__main__":
+    main()

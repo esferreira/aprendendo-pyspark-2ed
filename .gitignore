@@ -14,6 +14,9 @@ derby.log
 ._SUCCESS.crc
 _SUCCESS
 
+# Conjuntos de dados abertos grandes baixados por dados/baixar_dados.py
+dados/abertos/
+
 # Sistema operacional / IDEs
 .DS_Store
 Thumbs.db

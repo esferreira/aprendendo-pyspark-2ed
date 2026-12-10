@@ -2,21 +2,12 @@
 
 from pathlib import Path
 import pytest
-from pyspark.sql import SparkSession
 
-from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
 from capitulos.cap02_montando_o_laboratorio.exemplos import (
     ex01_ola_spark,
     ex03_teste_escrita_windows,
 )
-
-
-@pytest.fixture(scope="module")
-def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap02", master="local[2]", particoes_shuffle=4)
-    yield sessao
-    sessao.stop()
 
 
 @pytest.fixture(scope="module")

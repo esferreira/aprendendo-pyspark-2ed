@@ -2,10 +2,8 @@
 
 from pathlib import Path
 import pytest
-from pyspark.sql import SparkSession
 from pyspark.testing import assertDataFrameEqual
 
-from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
 from capitulos.cap08_sql_e_dataframe.exemplos import (
     ex01_mesmo_plano_sql_vs_df,
@@ -14,13 +12,6 @@ from capitulos.cap08_sql_e_dataframe.exemplos import (
     ex04_quebre_view_e_injecao,
     ex05_desconfie_da_ia,
 )
-
-
-@pytest.fixture(scope="module")
-def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap08", master="local[2]", particoes_shuffle=4)
-    yield sessao
-    sessao.stop()
 
 
 @pytest.fixture(scope="module")

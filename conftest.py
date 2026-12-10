@@ -7,6 +7,9 @@ from __future__ import annotations
 import os
 
 import pytest
+from pyspark.sql import SparkSession
+
+from aprendendo_pyspark.sessao import criar_sessao
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -16,6 +19,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Executa os testes contra `solucoes/` em vez de `exercicios/`.",
     )
+
+
+@pytest.fixture(scope="session")
+def spark() -> SparkSession:
+    """Sessao Spark unica compartilhada por toda a suite de testes."""
+    sessao = criar_sessao("pytest_aprendendo_pyspark", master="local[2]", particoes_shuffle=4)
+    yield sessao
+    sessao.stop()
 
 
 @pytest.fixture(scope="session")

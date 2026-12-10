@@ -4,10 +4,9 @@ from pathlib import Path
 import shutil
 import tempfile
 import pytest
-from pyspark.sql import SparkSession, types as T
+from pyspark.sql import types as T
 from pyspark.testing import assertDataFrameEqual, assertSchemaEqual
 
-from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
 from capitulos.cap04_dataframe_por_dentro.exemplos import (
     ex02_inferir_vs_declarar_schema,
@@ -15,13 +14,6 @@ from capitulos.cap04_dataframe_por_dentro.exemplos import (
     ex04_quebre_modo_leitura,
     ex05_desconfie_da_ia,
 )
-
-
-@pytest.fixture(scope="module")
-def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap04", master="local[2]", particoes_shuffle=4)
-    yield sessao
-    sessao.stop()
 
 
 @pytest.fixture(scope="module")

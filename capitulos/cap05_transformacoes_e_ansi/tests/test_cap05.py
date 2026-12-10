@@ -1,10 +1,8 @@
 """Testes automatizados para exemplos e exercicios do Capitulo 5."""
 
 import pytest
-from pyspark.sql import SparkSession
 from pyspark.testing import assertDataFrameEqual
 
-from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
 from capitulos.cap05_transformacoes_e_ansi.exemplos import (
     ex01_select_filter_when,
@@ -12,13 +10,6 @@ from capitulos.cap05_transformacoes_e_ansi.exemplos import (
     ex03_modo_ansi_spark4,
     ex04_desconfie_da_ia,
 )
-
-
-@pytest.fixture(scope="module")
-def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap05", master="local[2]", particoes_shuffle=4)
-    yield sessao
-    sessao.stop()
 
 
 @pytest.fixture(scope="module")

@@ -1,10 +1,8 @@
 """Testes automatizados para exemplos e exercicios do Capitulo 7."""
 
 import pytest
-from pyspark.sql import SparkSession
 from pyspark.testing import assertDataFrameEqual
 
-from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
 from capitulos.cap07_juncoes_sem_medo.exemplos import (
     ex02_semi_anti_e_nulos,
@@ -12,13 +10,6 @@ from capitulos.cap07_juncoes_sem_medo.exemplos import (
     ex04_quebre_filtro_pos_left_join,
     ex05_desconfie_da_ia,
 )
-
-
-@pytest.fixture(scope="module")
-def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap07", master="local[2]", particoes_shuffle=4)
-    yield sessao
-    sessao.stop()
 
 
 @pytest.fixture(scope="module")

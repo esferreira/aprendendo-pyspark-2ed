@@ -1,23 +1,15 @@
 """Testes automatizados para exemplos e exercicios do Capitulo 1."""
 
+import json
 from pathlib import Path
+import subprocess
+import sys
+
 import pytest
-from pyspark.sql import SparkSession
 from pyspark.testing import assertDataFrameEqual
 
-from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
-from capitulos.cap01_por_que_o_spark_existe.exemplos import (
-    ex02_custo_fixo_pequeno,
-    ex03_quebre_sessao_em_laco,
-)
-
-
-@pytest.fixture(scope="function")
-def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap01", master="local[*]", particoes_shuffle=4)
-    yield sessao
-    sessao.stop()
+from capitulos.cap01_por_que_o_spark_existe.exemplos import ex02_custo_fixo_pequeno
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +31,24 @@ def test_ex02_comparativo_base_pequena(spark) -> None:
 
 
 def test_ex03_sessao_em_laco() -> None:
-    res = ex03_quebre_sessao_em_laco.medir_sessao_em_laco(num_arquivos=2)
+    """Roda em subprocesso isolado para nao parar a SparkSession compartilhada."""
+    codigo = (
+        "import json; "
+        "from capitulos.cap01_por_que_o_spark_existe.exemplos.ex03_quebre_sessao_em_laco "
+        "import medir_sessao_em_laco; "
+        "print('RESULTADO_JSON:' + json.dumps(medir_sessao_em_laco(num_arquivos=2)))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", codigo],
+        cwd=Path(__file__).resolve().parents[3],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    linha = next(
+        ln for ln in proc.stdout.splitlines() if ln.startswith("RESULTADO_JSON:")
+    )
+    res = json.loads(linha.split("RESULTADO_JSON:", 1)[1])
     assert res["total_laco"] == res["total_unico"]
     assert res["tempo_laco_s"] > res["tempo_unico_s"]
 

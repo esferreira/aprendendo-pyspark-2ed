@@ -2,23 +2,14 @@
 
 from pathlib import Path
 import pytest
-from pyspark.sql import SparkSession
 from pyspark.testing import assertDataFrameEqual
 
-from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
 from capitulos.cap06_agregacoes_e_janelas.exemplos import (
     ex01_groupby_agg_rollup,
     ex03_media_movel_rows_vs_range,
     ex04_quebre_janela_sem_particao,
 )
-
-
-@pytest.fixture(scope="module")
-def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap06", master="local[2]", particoes_shuffle=4)
-    yield sessao
-    sessao.stop()
 
 
 @pytest.fixture(scope="module")

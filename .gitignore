@@ -17,6 +17,10 @@ _SUCCESS
 # Conjuntos de dados abertos grandes baixados por dados/baixar_dados.py
 dados/abertos/
 
+# Notebooks de estudo do leitor e checkpoints do Jupyter
+.ipynb_checkpoints/
+notebooks/
+
 # Sistema operacional / IDEs
 .DS_Store
 Thumbs.db

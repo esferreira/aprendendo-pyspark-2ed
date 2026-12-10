@@ -22,7 +22,8 @@ from pathlib import Path
 import urllib.request
 import zipfile
 
-PASTA_ABERTOS = Path(__file__).resolve().parent / "abertos" / "cvm_fundos"
+PASTA_RAIZ_ABERTOS = Path(__file__).resolve().parent / "abertos"
+PASTA_ABERTOS = PASTA_RAIZ_ABERTOS / "cvm_fundos"
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class ArquivoDataset:
     tamanho_esperado: int | None = None
     sha256_esperado: str | None = None
     extrair_zip: bool = True
+    subpasta: str = "cvm_fundos"
 
 
 CONJUNTOS: list[ArquivoDataset] = [
@@ -69,6 +71,14 @@ CONJUNTOS: list[ArquivoDataset] = [
         tamanho_esperado=None,
         sha256_esperado=None,
         extrair_zip=True,
+    ),
+    ArquivoDataset(
+        nome="municipios.json",
+        url="https://servicodados.ibge.gov.br/api/v1/localidades/municipios",
+        tamanho_esperado=None,
+        sha256_esperado=None,
+        extrair_zip=False,
+        subpasta="ibge_localidades",
     ),
 ]
 
@@ -131,11 +141,18 @@ def baixar_arquivo(item: ArquivoDataset, destino_dir: Path) -> Path:
 
 
 def main() -> None:
-    print(f"Pasta de destino: {PASTA_ABERTOS}\n")
+    print(f"Pasta base de destino: {PASTA_RAIZ_ABERTOS}\n")
     for item in CONJUNTOS:
-        baixar_arquivo(item, PASTA_ABERTOS)
-    total_csv = sum(p.stat().st_size for p in PASTA_ABERTOS.glob("*.csv"))
-    print(f"\nConcluido! Total em CSVs prontos para leitura: {total_csv / (1024 * 1024):.1f} MB")
+        baixar_arquivo(item, PASTA_RAIZ_ABERTOS / item.subpasta)
+    total_dados = sum(
+        p.stat().st_size
+        for extensao in ("*.csv", "*.json")
+        for p in PASTA_RAIZ_ABERTOS.rglob(extensao)
+    )
+    print(
+        f"\nConcluido! Total em CSVs e JSONs prontos para leitura: "
+        f"{total_dados / (1024 * 1024):.1f} MB"
+    )
 
 
 if __name__ == "__main__":

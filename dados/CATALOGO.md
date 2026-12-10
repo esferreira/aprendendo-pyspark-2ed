@@ -62,3 +62,17 @@ Este catálogo documenta cada conjunto de dados utilizado pelo livro e pelo repo
 - **Perguntas interessantes para explorar:**
   - Qual classe de fundo (Renda Fixa, Multimercado, Ações, FIDC...) concentra mais registros ativos e patrimônio declarado no cadastro?
   - Por que cruzar o Informe Diário de 11/2026 apenas contra `cad_fi.csv` deixa >93% das linhas sem par, e como normalizar `CNPJ_Classe` em `registro_classe.csv` resolve o casamento preservando 1:1?
+
+---
+
+## 4. Municípios do Brasil — API de Localidades (IBGE)
+
+- **Arquivo local (baixado da fonte oficial por `dados/baixar_dados.py`):** `dados/abertos/ibge_localidades/municipios.json` (~2,4 MB, `5.571` municípios brasileiros)
+- **Fonte oficial:** Serviço de Dados / API de Localidades do IBGE — `https://servicodados.ibge.gov.br/api/docs/localidades`
+- **URL direta:** `https://servicodados.ibge.gov.br/api/v1/localidades/municipios`
+- **Política / Termos de Uso:** Dados públicos oficiais brasileiros regidos pela **Política de Dados Abertos do Poder Executivo Federal (Decreto nº 8.777/2016)** e pela **Lei de Acesso à Informação (Lei nº 12.527/2011)**; fonte original: IBGE (*Instituto Brasileiro de Geografia e Estatística*). Este repositório não redistribui o arquivo; o leitor baixa diretamente da API oficial do IBGE.
+- **Checksums e integridade:** ~`2.470.039` bytes (`cf005d0277172793bc3c3409a926aeae307dff6a3468d75c7edf8ffb7b49cf7a` na coleta de referência); validado como arquivo não vazio em `baixar_dados.py`.
+- **Capítulos que utilizam:** Capítulo 9 (`ex01_json_aninhado_ibge.py` — árvore `STRUCT` de 4 níveis e chaves com hífen como `` `regiao-imediata` ``) e Capítulo 10 (`ex03_python_data_source.py` — fonte personalizada via Python Data Source API).
+- **Perguntas interessantes para explorar:**
+  - Por que chaves JSON governamentais com hífen (`regiao-imediata`, `regiao-intermediaria`) exigem crases (`` `...` ``) ao navegar por `F.col(...)`?
+  - Quantos municípios têm `microrregiao` nula após criação de novo município (como Boa Esperança do Norte–MT) e quais UFs concentram mais municípios?

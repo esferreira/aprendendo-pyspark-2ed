@@ -42,7 +42,7 @@ uv run pytest --gabarito -v
 
 ### Dados abertos reais
 
-Para baixar os conjuntos públicos oficiais da CVM usados nos Capítulos 1, 3, 4, 6 e 7 (licença **ODbL** — Open Database License; veja atribuição e detalhes em `dados/CATALOGO.md`):
+Para baixar os conjuntos públicos oficiais da CVM (licença **ODbL** — Open Database License) e os municípios do IBGE usados nos Capítulos 1, 3, 4, 6, 7, 9 e 10 (veja atribuição e detalhes em `dados/CATALOGO.md`):
 
 ```bash
 uv run python dados/baixar_dados.py
@@ -69,4 +69,6 @@ docker run --rm -v "${PWD}:/app" -w /app -p 4040:4040 aprendendo-pyspark-2ed uv 
 | Cap. 6 — Agregações e funções de janela | `capitulos/cap06_agregacoes_e_janelas/` | Completo |
 | Cap. 7 — Junções (*joins*) sem medo | `capitulos/cap07_juncoes_sem_medo/` | Completo |
 | Cap. 8 — SQL e DataFrame: duas línguas, um motor | `capitulos/cap08_sql_e_dataframe/` | Completo |
-| Demais capítulos e projeto final | Lotes 2 a 4 | Planejados conforme `SUMARIO.md` |
+| Cap. 9 — Dados bagunçados e semiestruturados | `capitulos/cap09_dados_semiestruturados/` | Completo |
+| Cap. 10 — Estendendo o PySpark | `capitulos/cap10_estendendo_pyspark/` | Completo |
+| Demais capítulos e projeto final | Lotes 3 e 4 | Planejados conforme `SUMARIO.md` |

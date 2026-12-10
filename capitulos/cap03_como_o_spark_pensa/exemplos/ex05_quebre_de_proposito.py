@@ -1,5 +1,6 @@
 """Exemplo 05 do Capitulo 3: quebrando de proposito (erro de schema vs erro na acao)."""
 
+import logging
 from pathlib import Path
 
 from pyspark.errors import AnalysisException, NumberFormatException, PySparkException
@@ -19,7 +20,11 @@ def demonstrar_erros(spark: SparkSession) -> dict[str, object]:
         .csv(str(CAMINHO_DADOS))
     )
 
-    # Silenciamos temporariamente o logger JSON para manter a saída didática limpa.
+    # Silenciamos temporariamente o logger Python DataFrameQueryContextLogger
+    # (errors/exceptions/base.py) para manter a saida didatica limpa.
+    logger_qc = logging.getLogger("DataFrameQueryContextLogger")
+    estado_anterior_logger = logger_qc.disabled
+    logger_qc.disabled = True
     spark.sparkContext.setLogLevel("OFF")
     try:
         # Erro 1 (imediato na análise): coluna com nome errado.
@@ -70,6 +75,7 @@ def demonstrar_erros(spark: SparkSession) -> dict[str, object]:
             .collect()
         )
     finally:
+        logger_qc.disabled = estado_anterior_logger
         spark.sparkContext.setLogLevel("ERROR")
 
     return {

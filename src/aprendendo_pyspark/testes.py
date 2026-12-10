@@ -39,8 +39,22 @@ def chamar_exercicio(
         pendente = True
 
     if pendente:
+        # Usa apenas caracteres ASCII no pytest.fail para evitar sequencias escapadas
+        # (\xe7, \U0001f7e2) em terminais Windows redirecionados ou sem UTF-8.
+        nivel_limpo = (
+            rotulo_nivel.replace("🟢", "[VERDE]")
+            .replace("🟡", "[AMARELO]")
+            .replace("🔴", "[VERMELHO]")
+            .replace("ç", "c")
+            .replace("ã", "a")
+            .replace("á", "a")
+            .replace("é", "e")
+            .replace("í", "i")
+            .replace("ó", "o")
+            .replace("ú", "u")
+        )
         pytest.fail(
-            f"Exercicio {rotulo_nivel} ainda nao resolvido: "
+            f"Exercicio {nivel_limpo} ainda nao resolvido: "
             f"edite `{arquivo_rel}` e rode `uv run pytest` novamente.",
             pytrace=False,
         )

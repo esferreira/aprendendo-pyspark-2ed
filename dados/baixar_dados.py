@@ -1,7 +1,14 @@
 """Baixa conjuntos de dados abertos brasileiros com verificacao de tamanho e SHA-256.
 
 Os arquivos baixados ficam em `dados/abertos/` (ignorada pelo git em `.gitignore`).
-Consulte `dados/CATALOGO.md` para fonte oficial, licenca e perguntas de exploracao.
+Este repositorio NAO redistribui os arquivos da CVM: este script apenas baixa
+diretamente da fonte oficial.
+
+Licenca oficial dos dados da CVM (Informe Diario e Cadastro de Fundos):
+Licenca Aberta para Bases de Dados (ODbL) do Open Data Commons
+(https://opendatacommons.org/licenses/odbl/). Caso voce publique uma base derivada,
+aplicam-se as obrigacoes de atribuicao e compartilhamento pela mesma licenca (share-alike).
+Consulte `dados/CATALOGO.md` para detalhes completos de fonte e atribuicao.
 
 Uso:
     uv run python dados/baixar_dados.py

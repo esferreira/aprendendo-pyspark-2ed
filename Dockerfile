@@ -16,11 +16,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /uvx /bin/
 
 WORKDIR /workspace
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock .python-version README.md ./
 COPY src ./src
+COPY conf ./conf
 COPY dados ./dados
 COPY capitulos ./capitulos
 
-RUN uv sync --frozen
+RUN uv sync --extra benchmark --frozen
 
 CMD ["uv", "run", "pytest", "--gabarito", "-v"]

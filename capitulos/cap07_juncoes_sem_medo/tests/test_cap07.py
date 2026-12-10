@@ -16,7 +16,7 @@ from capitulos.cap07_juncoes_sem_medo.exemplos import (
 
 @pytest.fixture(scope="module")
 def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap07", master="local[*]", particoes_shuffle=4)
+    sessao = criar_sessao("pytest_cap07", master="local[2]", particoes_shuffle=4)
     yield sessao
     sessao.stop()
 

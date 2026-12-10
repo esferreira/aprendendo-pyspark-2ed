@@ -18,7 +18,7 @@ from capitulos.cap08_sql_e_dataframe.exemplos import (
 
 @pytest.fixture(scope="module")
 def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap08", master="local[*]", particoes_shuffle=4)
+    sessao = criar_sessao("pytest_cap08", master="local[2]", particoes_shuffle=4)
     yield sessao
     sessao.stop()
 

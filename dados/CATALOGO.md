@@ -45,15 +45,20 @@ Este catálogo documenta cada conjunto de dados utilizado pelo livro e pelo repo
 
 ## 3. Fundos de Investimento — Cadastro de Fundos (CVM / Portal de Dados Abertos)
 
-- **Arquivo local (baixado da fonte oficial por `dados/baixar_dados.py`):** `dados/abertos/cvm_fundos/cad_fi.csv`
+- **Arquivos locais (baixados da fonte oficial por `dados/baixar_dados.py`):**
+  - `dados/abertos/cvm_fundos/cad_fi.csv` — extrato cadastral legado (anterior à Resolução CVM 175 / fundos não adaptados)
+  - `dados/abertos/cvm_fundos/registro_fundo_classe.zip` → extrai `registro_fundo.csv`, **`registro_classe.csv`** e `registro_subclasse.csv` — cadastro estruturado atual conforme a **Resolução CVM 175** (fundos, classes e subclasses)
 - **Fonte oficial:** Portal de Dados Abertos da CVM — `https://dados.cvm.gov.br/dataset/fi-cad`
-- **URL direta:** `https://dados.cvm.gov.br/dados/FI/CAD/DADOS/cad_fi.csv`
+- **URLs diretas:**
+  - `https://dados.cvm.gov.br/dados/FI/CAD/DADOS/cad_fi.csv`
+  - `https://dados.cvm.gov.br/dados/FI/CAD/DADOS/registro_fundo_classe.zip`
+  - Dicionário de dados: `https://dados.cvm.gov.br/dados/FI/CAD/META/meta_registro_fundo_classe.zip`
 - **Licença oficial conferida na página da CVM:** **Licença Aberta para Bases de Dados (ODbL) do Open Data Commons** (`https://opendatacommons.org/licenses/odbl/`).
   - **Atribuição ODbL:** *"Contém informações extraídas do Cadastro de Fundos de Investimento da Comissão de Valores Mobiliários (CVM), disponibilizado sob a Open Database License (ODbL)."*
   - **Aviso:** não redistribuído pelo repositório; caso publique bases derivadas, aplicam-se as condições de atribuição e compartilhamento pela mesma licença (ODbL).
-- **Tamanho e Checksum (conferidos em 10/12/2026):** `17.928.961` bytes (~17,1 MB) · SHA-256 `f5f5b48ae063e97fbef59d5eca545299cd842ce01515aafa7c1c3be6141e140f`
-- **Características reais para estudo (Capítulo 4):** separador `;`, codificação `ISO-8859-1` (acentuação quebrada se lido como UTF-8 padrão), 41 colunas, campos vazios consecutivos (`;;`), datas e códigos numéricos com formatação específica.
-- **Capítulos que utilizam:** Capítulo 4 (`ex01_csv_publico_sujo.py`), Capítulo 7 (`ex01_explosao_cvm_real.py` cruzando com `inf_diario_fi_202611.csv`), Capítulo 11 (Parquet) e Capítulo 19 (projeto medalhão).
+- **Observação de integridade:** diferentemente dos arquivos mensais fechados (`inf_diario_fi_202609..11.zip`), os cadastros (`cad_fi.csv` e `registro_fundo_classe.zip`) são atualizados diariamente pela CVM; por isso `baixar_dados.py` valida arquivo não vazio e integridade do ZIP ao baixar a versão vigente.
+- **Características reais para estudo (Capítulos 4 e 7):** separador `;`, codificação `ISO-8859-1` (acentuação quebrada se lido como UTF-8 padrão), campos vazios consecutivos (`;;`), datas e códigos numéricos com formatação específica (`CNPJ_FUNDO` formatado em `cad_fi.csv` vs `CNPJ_Classe` numérico de 14 dígitos em `registro_classe.csv`).
+- **Capítulos que utilizam:** Capítulo 4 (`ex01_csv_publico_sujo.py`), Capítulo 7 (`ex01_explosao_cvm_real.py` cruzando `inf_diario_fi_202611.csv` primeiro com `cad_fi.csv` legado e depois com `registro_classe.csv` RCVM 175), Capítulo 11 (Parquet) e Capítulo 19 (projeto medalhão).
 - **Perguntas interessantes para explorar:**
   - Qual classe de fundo (Renda Fixa, Multimercado, Ações, FIDC...) concentra mais registros ativos e patrimônio declarado no cadastro?
-  - Existem CNPJs repetidos em `cad_fi.csv` por múltiplas classes/subclasses ou histórico cadastral que exigem atenção antes de um `join`?
+  - Por que cruzar o Informe Diário de 11/2026 apenas contra `cad_fi.csv` deixa >93% das linhas sem par, e como normalizar `CNPJ_Classe` em `registro_classe.csv` resolve o casamento preservando 1:1?

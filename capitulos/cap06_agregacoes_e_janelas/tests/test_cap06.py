@@ -9,6 +9,7 @@ from capitulos.cap06_agregacoes_e_janelas.exemplos import (
     ex01_groupby_agg_rollup,
     ex03_media_movel_rows_vs_range,
     ex04_quebre_janela_sem_particao,
+    ex05_desconfie_da_ia,
 )
 
 
@@ -36,6 +37,29 @@ def test_cap06_exemplos(spark) -> None:
 
     plano4 = ex04_quebre_janela_sem_particao.demonstrar_janela_sem_particao(spark)
     assert "SinglePartition" in plano4
+
+
+def test_cap06_chave_composta_deterministica(spark) -> None:
+    df_multi = spark.createDataFrame(
+        [
+            ("54.812.046/0001-34", "SUB_A", "2026-11-27", 1.30, 100.0),
+            ("54.812.046/0001-34", "SUB_A", "2026-11-30", 1.36, 120.0),
+            ("54.812.046/0001-34", "SUB_B", "2026-11-30", 1.31, 90.0),
+            ("11.111.111/0001-11", None, "2026-11-27", 2.00, 50.0),
+            ("11.111.111/0001-11", None, "2026-11-30", 2.05, 55.0),
+        ],
+        schema="CNPJ_FUNDO_CLASSE STRING, ID_SUBCLASSE STRING, DT_COMPTC STRING, VL_QUOTA DOUBLE, VL_PATRIM_LIQ DOUBLE",
+    )
+    res_a = (
+        ex05_desconfie_da_ia.via_window_deterministica(df_multi.repartition(2))
+        .orderBy("CNPJ_FUNDO_CLASSE", "subclasse_chave")
+    )
+    res_b = (
+        ex05_desconfie_da_ia.via_window_deterministica(df_multi.repartition(7))
+        .orderBy("CNPJ_FUNDO_CLASSE", "subclasse_chave")
+    )
+    assert res_a.count() == 3  # 1 linha por (CNPJ_FUNDO_CLASSE, coalesce(ID_SUBCLASSE, ''))
+    assertDataFrameEqual(res_a, res_b)
 
 
 def test_verde_resumir_vendas_por_regiao(spark, modulo_alvo) -> None:

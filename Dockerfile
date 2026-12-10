@@ -2,7 +2,9 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    JAVA_HOME=/usr/lib/jvm/temurin-21-jdk-amd64
+    JAVA_HOME=/usr/lib/jvm/temurin-21-jdk-amd64 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl gnupg ca-certificates procps \
@@ -15,13 +17,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /uvx /bin/
 
-WORKDIR /workspace
-COPY pyproject.toml uv.lock .python-version README.md ./
+WORKDIR /app
+COPY conftest.py pyproject.toml uv.lock .python-version README.md ./
 COPY src ./src
 COPY conf ./conf
 COPY dados ./dados
 COPY capitulos ./capitulos
 
-RUN uv sync --extra benchmark --frozen
+RUN uv sync --all-extras --frozen
 
-CMD ["uv", "run", "pytest", "--gabarito", "-v"]
+CMD ["uv", "run", "--no-sync", "pytest", "--gabarito", "-v"]

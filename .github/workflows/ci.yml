@@ -25,7 +25,7 @@ jobs:
           enable-cache: true
 
       - name: Instalar dependencias com versoes travadas
-        run: uv sync --extra benchmark --frozen
+        run: uv sync --all-extras --frozen
 
       - name: Validar ambiente, gerador sintetico e suite do gabarito
         run: |

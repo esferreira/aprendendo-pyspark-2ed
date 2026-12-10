@@ -36,7 +36,10 @@ def verificar() -> int:
     print(f"PySpark:  {pyspark.__version__}")
 
     if not java_ok:
-        print("\n[ACAO NECESSARIA] Instale o Java 21 (Eclipse Temurin) e configure JAVA_HOME/PATH.")
+        print("\n[ACAO NECESSARIA] Java 21 (Eclipse Temurin) nao encontrado no PATH.")
+        print("  - Windows: baixe o instalador .msi do Temurin 21, marque 'Set JAVA_HOME variable' e 'Add to PATH',")
+        print("    reabra o PowerShell e confirme com `java -version`.")
+        print("  - macOS / Linux: instale o JDK 21 (ex.: `brew install --cask temurin@21` ou `temurin-21-jdk`).")
         return 1
 
     print("\nTestando criacao de SparkSession local...")

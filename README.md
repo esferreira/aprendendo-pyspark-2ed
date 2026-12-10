@@ -20,13 +20,15 @@ Em `10/12/2026`, o pacote `delta-spark==4.4.1` declara compatibilidade até `pys
 
 ## 2. Como configurar e testar o seu ambiente
 
-Dentro da pasta clonada do repositório (`aprendendo-pyspark-2ed`):
+Dentro da pasta clonada do repositório (`C:\aprendendo_pyspark\aprendendo-pyspark-2ed` no Windows):
 
 ```bash
-uv sync --extra benchmark
+uv sync --all-extras
 uv run python -m aprendendo_pyspark.verificar_ambiente
 uv run python dados/gerar_dados.py
 ```
+
+*(Observação: o `uv sync` sincroniza o ambiente **exatamente** ao que você pediu na linha de comando. Use `--all-extras` de uma só vez para instalar tanto `polars`/`duckdb` quanto o `jupyterlab` sem remover extras anteriores.)*
 
 Para validar suas respostas nos exercícios:
 
@@ -40,7 +42,7 @@ uv run pytest --gabarito -v
 
 ### Dados abertos reais
 
-Para baixar os conjuntos públicos oficiais da CVM usados nos Capítulos 1, 3 e 4 (licença **ODbL** — Open Database License; veja atribuição e detalhes em `dados/CATALOGO.md`):
+Para baixar os conjuntos públicos oficiais da CVM usados nos Capítulos 1, 3, 4, 6 e 7 (licença **ODbL** — Open Database License; veja atribuição e detalhes em `dados/CATALOGO.md`):
 
 ```bash
 uv run python dados/baixar_dados.py
@@ -50,7 +52,7 @@ uv run python dados/baixar_dados.py
 
 ```bash
 docker build -t aprendendo-pyspark-2ed .
-docker run --rm aprendendo-pyspark-2ed
+docker run --rm -v "${PWD}:/app" -w /app -p 4040:4040 aprendendo-pyspark-2ed uv run --no-sync pytest -v
 ```
 
 ---

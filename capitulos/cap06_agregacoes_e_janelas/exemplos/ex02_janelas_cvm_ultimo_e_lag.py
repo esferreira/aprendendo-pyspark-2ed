@@ -39,11 +39,17 @@ def ultimo_pregao_fundos_cvm(spark: SparkSession) -> list[tuple[object, ...]] | 
         .option("sep", ";")
         .schema(ESQUEMA_INF)
         .csv(str(ARQ_CVM_NOV))
-        .select("CNPJ_FUNDO_CLASSE", "DT_COMPTC", "VL_QUOTA", "VL_PATRIM_LIQ")
+        .select("CNPJ_FUNDO_CLASSE", "ID_SUBCLASSE", "DT_COMPTC", "VL_QUOTA", "VL_PATRIM_LIQ")
+        .withColumn("subclasse_chave", F.coalesce(F.col("ID_SUBCLASSE"), F.lit("")))
     )
 
-    janela_cronologica = Window.partitionBy("CNPJ_FUNDO_CLASSE").orderBy("DT_COMPTC")
-    janela_mais_recente = Window.partitionBy("CNPJ_FUNDO_CLASSE").orderBy(F.desc("DT_COMPTC"))
+    # Grao real do arquivo: uma linha por (CNPJ_FUNDO_CLASSE, subclasse_chave, DT_COMPTC)
+    janela_cronologica = Window.partitionBy("CNPJ_FUNDO_CLASSE", "subclasse_chave").orderBy(
+        "DT_COMPTC", "VL_QUOTA"
+    )
+    janela_mais_recente = Window.partitionBy("CNPJ_FUNDO_CLASSE", "subclasse_chave").orderBy(
+        F.desc("DT_COMPTC"), F.desc("VL_PATRIM_LIQ"), F.asc("VL_QUOTA")
+    )
 
     df_com_lag = df.withColumns(
         {
@@ -69,12 +75,65 @@ def ultimo_pregao_fundos_cvm(spark: SparkSession) -> list[tuple[object, ...]] | 
     return [
         (
             r["CNPJ_FUNDO_CLASSE"],
+            r["subclasse_chave"] or "-",
             str(r["DT_COMPTC"]),
             round(float(r["VL_QUOTA"]), 6),
             round(float(r["cota_anterior"]), 6),
             float(r["var_pct_dia"]),
         )
         for r in ultimos
+    ]
+
+
+def listar_subclasses_mesmo_fundo(
+    spark: SparkSession, cnpj: str = "54.812.046/0001-34"
+) -> list[tuple[object, ...]] | None:
+    if not ARQ_CVM_NOV.exists():
+        return None
+
+    df = (
+        spark.read.option("header", True)
+        .option("sep", ";")
+        .schema(ESQUEMA_INF)
+        .csv(str(ARQ_CVM_NOV))
+        .filter(F.col("CNPJ_FUNDO_CLASSE") == cnpj)
+        .select("CNPJ_FUNDO_CLASSE", "ID_SUBCLASSE", "DT_COMPTC", "VL_QUOTA", "VL_PATRIM_LIQ")
+        .withColumn("subclasse_chave", F.coalesce(F.col("ID_SUBCLASSE"), F.lit("")))
+    )
+    janela_cronologica = Window.partitionBy("CNPJ_FUNDO_CLASSE", "subclasse_chave").orderBy(
+        "DT_COMPTC", "VL_QUOTA"
+    )
+    janela_mais_recente = Window.partitionBy("CNPJ_FUNDO_CLASSE", "subclasse_chave").orderBy(
+        F.desc("DT_COMPTC"), F.desc("VL_PATRIM_LIQ"), F.asc("VL_QUOTA")
+    )
+    linhas = (
+        df.withColumns(
+            {
+                "cota_anterior": F.lag("VL_QUOTA", 1).over(janela_cronologica),
+                "var_pct_dia": F.round(
+                    F.try_divide(
+                        F.col("VL_QUOTA") - F.lag("VL_QUOTA", 1).over(janela_cronologica),
+                        F.lag("VL_QUOTA", 1).over(janela_cronologica),
+                    )
+                    * 100.0,
+                    4,
+                ),
+                "ordem_recencia": F.row_number().over(janela_mais_recente),
+            }
+        )
+        .filter(F.col("ordem_recencia") == 1)
+        .orderBy("subclasse_chave")
+        .collect()
+    )
+    return [
+        (
+            r["subclasse_chave"] or "-",
+            str(r["DT_COMPTC"]),
+            round(float(r["VL_QUOTA"]), 6),
+            round(float(r["cota_anterior"]), 6) if r["cota_anterior"] is not None else None,
+            float(r["var_pct_dia"]) if r["var_pct_dia"] is not None else None,
+        )
+        for r in linhas
     ]
 
 
@@ -85,8 +144,18 @@ if __name__ == "__main__":
         if linhas is None:
             print("Arquivo CVM 202611 não encontrado. Rode: uv run python dados/baixar_dados.py")
         else:
-            print("Top 5 fundos por patrimônio na última data de 11/2026 (com variação diária):")
-            for cnpj, dt, q_atual, q_ant, var_pct in linhas:
-                print(f"  {cnpj} | {dt} | cota={q_atual:.6f} (ant={q_ant:.6f}) | var={var_pct:+.4f}%")
+            print("Top 5 séries (CNPJ + subclasse) por patrimônio na última data de 11/2026:")
+            for cnpj, sub, dt, q_atual, q_ant, var_pct in linhas:
+                print(
+                    f"  {cnpj} | sub={sub} | {dt} | cota={q_atual:.6f} "
+                    f"(ant={q_ant:.6f}) | var={var_pct:+.4f}%"
+                )
+            subs = listar_subclasses_mesmo_fundo(spark) or []
+            print("\nMesmo CNPJ com 4 subclasses isoladas pela chave composta (54.812.046/0001-34):")
+            for sub, dt, q_atual, q_ant, var_pct in subs:
+                print(
+                    f"  sub={sub} | {dt} | cota={q_atual:.6f} "
+                    f"(ant={q_ant:.6f}) | var={var_pct:+.4f}%"
+                )
     finally:
         spark.stop()

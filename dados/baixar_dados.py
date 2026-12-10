@@ -29,8 +29,8 @@ PASTA_ABERTOS = Path(__file__).resolve().parent / "abertos" / "cvm_fundos"
 class ArquivoDataset:
     nome: str
     url: str
-    tamanho_esperado: int
-    sha256_esperado: str
+    tamanho_esperado: int | None = None
+    sha256_esperado: str | None = None
     extrair_zip: bool = True
 
 
@@ -59,9 +59,16 @@ CONJUNTOS: list[ArquivoDataset] = [
     ArquivoDataset(
         nome="cad_fi.csv",
         url="https://dados.cvm.gov.br/dados/FI/CAD/DADOS/cad_fi.csv",
-        tamanho_esperado=17_928_961,
-        sha256_esperado="f5f5b48ae063e97fbef59d5eca545299cd842ce01515aafa7c1c3be6141e140f",
+        tamanho_esperado=None,
+        sha256_esperado=None,
         extrair_zip=False,
+    ),
+    ArquivoDataset(
+        nome="registro_fundo_classe.zip",
+        url="https://dados.cvm.gov.br/dados/FI/CAD/DADOS/registro_fundo_classe.zip",
+        tamanho_esperado=None,
+        sha256_esperado=None,
+        extrair_zip=True,
     ),
 ]
 
@@ -78,7 +85,11 @@ def baixar_arquivo(item: ArquivoDataset, destino_dir: Path) -> Path:
     destino_dir.mkdir(parents=True, exist_ok=True)
     destino = destino_dir / item.nome
 
-    if destino.exists() and calcular_sha256(destino) == item.sha256_esperado:
+    cache_valido = destino.exists() and (
+        (item.sha256_esperado is not None and calcular_sha256(destino) == item.sha256_esperado)
+        or (item.sha256_esperado is None and destino.stat().st_size > 0)
+    )
+    if cache_valido:
         print(f"[OK cache] {item.nome} ({destino.stat().st_size:,} bytes)")
         if item.extrair_zip and destino.suffix.lower() == ".zip":
             with zipfile.ZipFile(destino, "r") as zf:
@@ -100,11 +111,13 @@ def baixar_arquivo(item: ArquivoDataset, destino_dir: Path) -> Path:
     tamanho = destino.stat().st_size
     digest = calcular_sha256(destino)
 
-    if tamanho != item.tamanho_esperado:
+    if tamanho == 0:
+        raise RuntimeError(f"Arquivo vazio baixado para {item.nome}")
+    if item.tamanho_esperado is not None and tamanho != item.tamanho_esperado:
         raise RuntimeError(
             f"Tamanho inesperado para {item.nome}: {tamanho} != {item.tamanho_esperado}"
         )
-    if digest != item.sha256_esperado:
+    if item.sha256_esperado is not None and digest != item.sha256_esperado:
         raise RuntimeError(
             f"Checksum SHA-256 invalido para {item.nome}: {digest} != {item.sha256_esperado}"
         )

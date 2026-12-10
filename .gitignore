@@ -1,0 +1,21 @@
+# Ambientes virtuais e caches Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Artefatos temporarios do Spark / Derby / Warehouse
+spark-warehouse/
+metastore_db/
+derby.log
+*.crc
+._SUCCESS.crc
+_SUCCESS
+
+# Sistema operacional / IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

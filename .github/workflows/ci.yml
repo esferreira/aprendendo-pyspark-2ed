@@ -1,0 +1,33 @@
+name: Testes PySpark (2a Edicao)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias com versoes travadas
+        run: uv sync --frozen
+
+      - name: Validar gerador de dados e rodar suite de testes
+        run: |
+          uv run python dados/gerar_dados.py
+          uv run pytest -v

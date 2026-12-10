@@ -1,4 +1,4 @@
-"""Exemplo 04 do Capitulo 8 (Quebre de proposito): view inexistente e SQL injection."""
+"""Exemplo 04 do Capitulo 8 (Quebre de proposito): erro de SQL na analise e SQL injection."""
 
 import logging
 
@@ -15,7 +15,7 @@ def demonstrar_erros_sql(spark: SparkSession) -> dict[str, object]:
     )
     df.createOrReplaceTempView("pedidos_seguros")
 
-    # 1. Erro TABLE_OR_VIEW_NOT_FOUND ao consultar global_temp nao registrada
+    # 1. Erro UNRESOLVED_COLUMN ao digitar coluna errada dentro de spark.sql()
     loggers = [
         logging.getLogger("DataFrameQueryContextLogger"),
         logging.getLogger("SQLQueryContextLogger"),
@@ -23,12 +23,12 @@ def demonstrar_erros_sql(spark: SparkSession) -> dict[str, object]:
     estados = [lg.disabled for lg in loggers]
     for lg in loggers:
         lg.disabled = True
-    erro_view = ""
+    erro_sql = ""
     try:
         try:
-            spark.sql("SELECT * FROM global_temp.view_nao_registrada").collect()
+            spark.sql("SELECT regiao_errada FROM pedidos_seguros").collect()
         except AnalysisException as exc:
-            erro_view = exc.getCondition() or type(exc).__name__
+            erro_sql = exc.getCondition() or type(exc).__name__
     finally:
         for lg, ant in zip(loggers, estados):
             lg.disabled = ant
@@ -44,7 +44,7 @@ def demonstrar_erros_sql(spark: SparkSession) -> dict[str, object]:
     ).count()
 
     return {
-        "erro_view": erro_view,
+        "erro_sql": erro_sql,
         "qtd_fstring_vulneravel": qtd_fstring_vulneravel,
         "qtd_args_seguro": qtd_args_seguro,
     }
@@ -54,7 +54,7 @@ if __name__ == "__main__":
     spark = criar_sessao("cap08_ex04_erros_sql")
     try:
         res = demonstrar_erros_sql(spark)
-        print(f"Erro ao consultar view não registrada: {res['erro_view']}")
+        print(f"Erro SQL por coluna errada na query: {res['erro_sql']}")
         print(f"Linhas vazadas via f-string (SQL injection): {res['qtd_fstring_vulneravel']} de 2")
         print(f"Linhas com args={{}} (entrada literal):    {res['qtd_args_seguro']} de 2")
     finally:

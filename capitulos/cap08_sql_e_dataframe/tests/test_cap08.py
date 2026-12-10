@@ -45,7 +45,7 @@ def test_cap08_exemplos(spark) -> None:
     assert sum(q for _, q, _ in res3) == 11_082
 
     res4 = ex04_quebre_view_e_injecao.demonstrar_erros_sql(spark)
-    assert "TABLE_OR_VIEW_NOT_FOUND" in str(res4["erro_view"])
+    assert "UNRESOLVED_COLUMN" in str(res4["erro_sql"])
     assert res4["qtd_fstring_vulneravel"] == 2
     assert res4["qtd_args_seguro"] == 0
 

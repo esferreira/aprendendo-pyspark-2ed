@@ -9,7 +9,8 @@ def comparar_ansi_desligado_vs_seguro(spark: SparkSession) -> dict[str, object]:
     dados = [("P1", 1000.0, 4), ("P2", 500.0, 0), ("P3", 600.0, 2)]
     df = spark.createDataFrame(dados, ["id", "receita", "unidades"])
 
-    # Solucao ruim da IA: desliga ANSI na sessao para silenciar divisao por zero.
+    # Solucao ruim da IA: desliga ANSI na sessao inteira para silenciar divisao por zero.
+    ansi_anterior = spark.conf.get("spark.sql.ansi.enabled")
     spark.conf.set("spark.sql.ansi.enabled", "false")
     try:
         linhas_ia = (
@@ -19,7 +20,7 @@ def comparar_ansi_desligado_vs_seguro(spark: SparkSession) -> dict[str, object]:
         )
         resultado_ia = [(r["id"], r["ticket"]) for r in linhas_ia]
     finally:
-        spark.conf.set("spark.sql.ansi.enabled", "true")
+        spark.conf.set("spark.sql.ansi.enabled", ansi_anterior)
 
     # Solucao segura: mantem ANSI ligado, trata divisor zero com try_divide e audita desvios.
     df_seguro = df.withColumns(

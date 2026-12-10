@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stdout
 import io
+import re
 
 from pyspark.sql import DataFrame
 
@@ -16,3 +17,9 @@ def plano_fisico(df: DataFrame, modo: str = "simple") -> str:
     with redirect_stdout(buffer):
         df.explain(mode=modo)
     return buffer.getvalue().strip()
+
+
+def normalizar_plano(plano: str) -> str:
+    """Remove sufixos numericos internos (#id e plan_id=) para comparar planos equivalentes."""
+    sem_cols = re.sub(r"#\d+", "#_", plano)
+    return re.sub(r"plan_id=\d+", "plan_id=_", sem_cols)

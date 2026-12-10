@@ -59,9 +59,12 @@ docker run --rm aprendendo-pyspark-2ed
 
 | Capítulo | Pasta no repositório | Estado |
 | :--- | :--- | :--- |
-| Cap. 1 — Por que o Spark existe | `capitulos/cap01_por_que_o_spark_existe/` | Completo |
-| Cap. 2 — Montando o laboratório | `capitulos/cap02_montando_o_laboratorio/` | Completo |
+| Cap. 1 — Por que o Spark existe | `capitulos/cap01_por_que_o_spark_existe/` | Completo (revisado) |
+| Cap. 2 — Montando o laboratório | `capitulos/cap02_montando_o_laboratorio/` | Completo (revisado) |
 | Cap. 3 — Como o Spark pensa | `capitulos/cap03_como_o_spark_pensa/` | Completo (revisado) |
-| Cap. 4 — O DataFrame por dentro | `capitulos/cap04_dataframe_por_dentro/` | Completo |
-| Cap. 5 — Transformações essenciais e modo ANSI | `capitulos/cap05_transformacoes_e_ansi/` | Completo |
+| Cap. 4 — O DataFrame por dentro | `capitulos/cap04_dataframe_por_dentro/` | Completo (revisado) |
+| Cap. 5 — Transformações essenciais e modo ANSI | `capitulos/cap05_transformacoes_e_ansi/` | Completo (revisado) |
+| Cap. 6 — Agregações e funções de janela | `capitulos/cap06_agregacoes_e_janelas/` | Completo |
+| Cap. 7 — Junções (*joins*) sem medo | `capitulos/cap07_juncoes_sem_medo/` | Completo |
+| Cap. 8 — SQL e DataFrame: duas línguas, um motor | `capitulos/cap08_sql_e_dataframe/` | Completo |
 | Demais capítulos e projeto final | Lotes 2 a 4 | Planejados conforme `SUMARIO.md` |

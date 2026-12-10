@@ -23,12 +23,31 @@ def comparar_leitura_cad_fi(spark: SparkSession) -> dict[str, object] | None:
     df_errado = spark.read.option("header", True).csv(str(CAMINHO_CAD_FI))
     colunas_erradas = len(df_errado.columns)
 
+    # 1b. Leitura com sep=';' mas SEM informar encoding ISO-8859-1 -> mojibake real nos acentos.
+    df_sem_enc = (
+        spark.read.option("header", True)
+        .option("sep", ";")
+        .csv(str(CAMINHO_CAD_FI))
+    )
+    linha_mojibake = (
+        df_sem_enc.filter("CNPJ_FUNDO = '00.000.756/0001-30'")
+        .select("CNPJ_FUNDO", "DENOM_SOCIAL")
+        .limit(1)
+        .collect()
+    )
+
     # 2. Leitura correta informando separador ';' e codificação ISO-8859-1.
     df_certo = (
         spark.read.option("header", True)
         .option("sep", ";")
         .option("encoding", "ISO-8859-1")
         .csv(str(CAMINHO_CAD_FI))
+    )
+    linha_correta_acento = (
+        df_certo.filter("CNPJ_FUNDO = '00.000.756/0001-30'")
+        .select("CNPJ_FUNDO", "DENOM_SOCIAL")
+        .limit(1)
+        .collect()
     )
     amostra = (
         df_certo.select("CNPJ_FUNDO", "DENOM_SOCIAL", "CLASSE", "SIT")
@@ -41,6 +60,8 @@ def comparar_leitura_cad_fi(spark: SparkSession) -> dict[str, object] | None:
         "colunas_leitura_ingenua": colunas_erradas,
         "colunas_leitura_correta": len(df_certo.columns),
         "total_registros": df_certo.count(),
+        "mojibake": linha_mojibake[0]["DENOM_SOCIAL"][:42] if linha_mojibake else "",
+        "sem_mojibake": linha_correta_acento[0]["DENOM_SOCIAL"][:42] if linha_correta_acento else "",
         "amostra": [
             (r["CNPJ_FUNDO"], r["DENOM_SOCIAL"][:36], r["CLASSE"], r["SIT"])
             for r in amostra
@@ -57,6 +78,8 @@ if __name__ == "__main__":
         print(f"Colunas na leitura padrão (errada): {res['colunas_leitura_ingenua']}")
         print(f"Colunas com sep=';' e ISO-8859-1:   {res['colunas_leitura_correta']}")
         print(f"Registros no cadastro CVM (cad_fi): {res['total_registros']:,}".replace(",", "."))
+        print(f"Sem encoding='ISO-8859-1' (mojibake): {res['mojibake']}")
+        print(f"Com encoding='ISO-8859-1' (correto):  {res['sem_mojibake']}")
         print("\nAmostra:")
         for cnpj, nome, classe, sit in res["amostra"]:
             print(f"  {cnpj} | {nome:<36} | {classe:<18} | {sit}")

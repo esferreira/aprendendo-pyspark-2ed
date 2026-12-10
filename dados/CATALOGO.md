@@ -12,7 +12,7 @@ Este catálogo documenta cada conjunto de dados utilizado pelo livro e pelo repo
 - **Fonte:** Gerador próprio do repositório (100% sintético, zero dados pessoais reais)
 - **Licença:** MIT (mesma licença do código do repositório)
 - **Tamanho aproximado:** ~0,9 MB (15.000 linhas)
-- **Capítulos que utilizam:** Capítulo 1 (comparativo em base pequena), Capítulo 3 (`ex02`–`ex07` e suíte `pytest`), Capítulo 5 (`ex01`, `ex04`) e testes unitários da Parte II
+- **Capítulos que utilizam:** Capítulo 1 (comparativo em base pequena), Capítulo 3 (`ex02`–`ex07` e suíte `pytest`), Capítulo 5 (`ex01`, `ex04`), Capítulo 6 (`ex01`), Capítulo 8 (`ex01`–`ex03`) e testes unitários da Parte II
 - **Perguntas interessantes para explorar:**
   - Qual região concentra mais pedidos entregues vs. maior faturamento?
   - Por que a distribuição desigual entre regiões (`Sudeste` 48% vs `Norte` 5%) muda o comportamento quando agrupamos por chave?
@@ -36,7 +36,7 @@ Este catálogo documenta cada conjunto de dados utilizado pelo livro e pelo repo
   - `inf_diario_fi_202610.zip`: `11.794.653` bytes · SHA-256 `947b7fd72e24a96c3dded4bd29ad83236ce5ac3592a3a9c58611f72720143c83`
   - `inf_diario_fi_202611.zip`: `10.636.502` bytes · SHA-256 `bce6b2464a62a13cdac0a6e57b68d80b3ada0efd0579d55c2b4685e2c3a48676`
   - *(Somados ao cadastro abaixo, totalizam **168,2 MB** em CSVs descompactados.)*
-- **Capítulos que utilizam:** Capítulo 1 (`ex01_comparativo_motores.py` — benchmark DuckDB × Polars × pandas × PySpark em 1,56 milhão de linhas), Capítulo 3 (`ex08_dados_abertos_particoes.py`), Parte II e Parte IV.
+- **Capítulos que utilizam:** Capítulo 1 (`ex01_comparativo_motores.py` — benchmark justo DuckDB × Polars × pandas × PySpark em 1,56 milhão de linhas), Capítulo 3 (`ex08_dados_abertos_particoes.py`), Capítulo 6 (`ex02`, `ex05` com `inf_diario_fi_202611.csv`), Capítulo 7 (`ex01` cruzando com `cad_fi.csv`) e Parte IV.
 - **Perguntas interessantes para explorar:**
   - Quantas partições o Spark cria ao ler ~151 MB de CSVs com `maxPartitionBytes` padrão (`128 MB`) vs. `32 MB`?
   - Por que somar `CAPTC_DIA` e `RESG_DIA` diretamente na tabela inteira sem investigar o grão e os relacionamentos entre fundos e classes pode gerar leitura enganosa?
@@ -53,7 +53,7 @@ Este catálogo documenta cada conjunto de dados utilizado pelo livro e pelo repo
   - **Aviso:** não redistribuído pelo repositório; caso publique bases derivadas, aplicam-se as condições de atribuição e compartilhamento pela mesma licença (ODbL).
 - **Tamanho e Checksum (conferidos em 10/12/2026):** `17.928.961` bytes (~17,1 MB) · SHA-256 `f5f5b48ae063e97fbef59d5eca545299cd842ce01515aafa7c1c3be6141e140f`
 - **Características reais para estudo (Capítulo 4):** separador `;`, codificação `ISO-8859-1` (acentuação quebrada se lido como UTF-8 padrão), 41 colunas, campos vazios consecutivos (`;;`), datas e códigos numéricos com formatação específica.
-- **Capítulos que utilizam:** Capítulo 4 (`ex01_csv_publico_sujo.py`), Capítulo 7 (joins reais com `inf_diario_fi`), Capítulo 11 (Parquet) e Capítulo 19 (projeto medalhão).
+- **Capítulos que utilizam:** Capítulo 4 (`ex01_csv_publico_sujo.py`), Capítulo 7 (`ex01_explosao_cvm_real.py` cruzando com `inf_diario_fi_202611.csv`), Capítulo 11 (Parquet) e Capítulo 19 (projeto medalhão).
 - **Perguntas interessantes para explorar:**
   - Qual classe de fundo (Renda Fixa, Multimercado, Ações, FIDC...) concentra mais registros ativos e patrimônio declarado no cadastro?
   - Existem CNPJs repetidos em `cad_fi.csv` por múltiplas classes/subclasses ou histórico cadastral que exigem atenção antes de um `join`?

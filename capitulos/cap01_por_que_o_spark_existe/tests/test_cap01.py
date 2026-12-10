@@ -7,12 +7,15 @@ from pyspark.testing import assertDataFrameEqual
 
 from aprendendo_pyspark.sessao import criar_sessao
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
-from capitulos.cap01_por_que_o_spark_existe.exemplos import ex02_custo_fixo_pequeno
+from capitulos.cap01_por_que_o_spark_existe.exemplos import (
+    ex02_custo_fixo_pequeno,
+    ex03_quebre_sessao_em_laco,
+)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="function")
 def spark() -> SparkSession:
-    sessao = criar_sessao("pytest_cap01", master="local[2]", particoes_shuffle=4)
+    sessao = criar_sessao("pytest_cap01", master="local[*]", particoes_shuffle=4)
     yield sessao
     sessao.stop()
 
@@ -30,8 +33,15 @@ def modulo_alvo(usando_gabarito):
 def test_ex02_comparativo_base_pequena(spark) -> None:
     res = ex02_custo_fixo_pequeno.comparar_base_pequena(spark, repeticoes=2)
     med = res["medianas_s"]
+    assert res["resultados_batem"] is True
     assert set(med.keys()) == {"duckdb", "polars", "pandas", "pyspark"}
     assert all(v > 0 for v in med.values())
+
+
+def test_ex03_sessao_em_laco() -> None:
+    res = ex03_quebre_sessao_em_laco.medir_sessao_em_laco(num_arquivos=2)
+    assert res["total_laco"] == res["total_unico"]
+    assert res["tempo_laco_s"] > res["tempo_unico_s"]
 
 
 def test_verde_recomendar_ferramenta(modulo_alvo) -> None:

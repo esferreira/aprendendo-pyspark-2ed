@@ -43,9 +43,11 @@ def test_cap05_exemplos(spark) -> None:
     assert "CAST_INVALID_INPUT" in str(res3["erro_cast"])
     assert "DIVIDE_BY_ZERO" in str(res3["erro_div"])
     assert "ARITHMETIC_OVERFLOW" in str(res3["erro_ovf"])
+    assert "CAST_OVERFLOW" in str(res3["erro_cast_ovf"])
     assert res3["seguro_cast"] == [10, None]
     assert res3["seguro_div"] == [50.0, None]
     assert res3["seguro_add"] == [None]
+    assert res3["seguro_cast_ovf"] == [None]
 
     res4 = ex04_desconfie_da_ia.comparar_ansi_desligado_vs_seguro(spark)
     assert res4["resultado_seguro_auditado"][1] == ("P2", None, True)

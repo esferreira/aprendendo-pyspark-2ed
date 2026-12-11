@@ -98,7 +98,8 @@ def test_cap12_exemplos_delta_ponta_a_ponta(spark_delta, tmp_path: Path) -> None
     res5 = ex05_quebre_e_desconfie_da_ia.executar_quebras_e_armadilhas_ia(
         spark_delta, caminho_csv=csv_sint, pasta_base=tmp_path / "ex05"
     )
-    assert res5["erro_time_travel_pos_vacuum"] != ""
+    assert res5["count_v0_pos_vacuum_metadados"] == res5["esperado_n"]
+    assert "FAILED_READ_FILE" in res5["erro_time_travel_pos_vacuum"]
     assert res5["ia_append_n"] == 2 * res5["esperado_n"]
     assert res5["auditado_merge_n"] == res5["esperado_n"]
     assert res5["erro_partition_cluster"] != ""

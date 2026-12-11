@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -22,6 +23,17 @@ from capitulos.cap12_delta_lake.exemplos._delta_sessao import (
 )
 
 PASTA_BASE_PADRAO = Path("saidas/cap12/ex01_acid_e_log")
+
+
+def _extrair_condicao_erro(exc: Exception) -> str:
+    linhas = [linha.strip().lstrip(":").strip() for linha in str(exc).splitlines() if linha.strip()]
+    for linha in linhas:
+        if re.search(r"\[[A-Z0-9_.]+\]|Operation not allowed", linha):
+            return linha
+    for linha in linhas:
+        if not linha.startswith("An error occurred while calling"):
+            return linha
+    return linhas[0] if linhas else repr(exc)
 
 
 def _provocar_falha_overwrite(df_base: DataFrame) -> DataFrame:
@@ -67,13 +79,13 @@ def comparar_atomicidade_e_log(
     try:
         df_falho.write.mode("overwrite").parquet(str(pasta_parquet))
     except Exception as exc:
-        erro_parquet = str(exc).splitlines()[0]
+        erro_parquet = _extrair_condicao_erro(exc)
 
     erro_delta = ""
     try:
         df_falho.write.format("delta").mode("overwrite").save(str(pasta_delta))
     except Exception as exc:
-        erro_delta = str(exc).splitlines()[0]
+        erro_delta = _extrair_condicao_erro(exc)
 
     # Verifica estado em disco apos o job falhar nos dois formatos
     try:

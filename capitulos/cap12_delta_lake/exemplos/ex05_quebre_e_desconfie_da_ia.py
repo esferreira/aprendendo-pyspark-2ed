@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -24,11 +25,14 @@ PASTA_BASE_PADRAO = Path("saidas/cap12/ex05_quebre_e_ia")
 
 
 def _primeira_linha_erro(exc: Exception) -> str:
-    for linha in str(exc).splitlines():
-        texto = linha.strip().lstrip(":").strip()
-        if texto:
-            return texto
-    return repr(exc)
+    linhas = [linha.strip().lstrip(":").strip() for linha in str(exc).splitlines() if linha.strip()]
+    for linha in linhas:
+        if re.search(r"\[[A-Z0-9_.]+\]|Operation not allowed", linha):
+            return linha
+    for linha in linhas:
+        if not linha.startswith("An error occurred while calling"):
+            return linha
+    return linhas[0] if linhas else repr(exc)
 
 
 def executar_quebras_e_armadilhas_ia(
@@ -63,6 +67,10 @@ def executar_quebras_e_armadilhas_ia(
         DeltaTable.forPath(spark, str(pasta_quebra)).vacuum(0)
     finally:
         spark.conf.set("spark.databricks.delta.retentionDurationCheck.enabled", "true")
+
+    count_v0_metadados = int(
+        spark.read.format("delta").option("versionAsOf", 0).load(str(pasta_quebra)).count()
+    )
 
     erro_time_travel = ""
     try:
@@ -120,6 +128,7 @@ def executar_quebras_e_armadilhas_ia(
     return {
         "esperado_n": esperado_n,
         "esperado_soma": esperado_soma,
+        "count_v0_pos_vacuum_metadados": count_v0_metadados,
         "erro_time_travel_pos_vacuum": erro_time_travel,
         "ia_append_n": int(r_ia["n"]),
         "ia_append_soma": float(r_ia["soma"] or 0.0),
@@ -134,7 +143,8 @@ def main() -> None:
     try:
         res = executar_quebras_e_armadilhas_ia(spark)
         print("1) Quebre de proposito (ler versionAsOf=0 apos VACUUM 0h):")
-        print(f"   {res['erro_time_travel_pos_vacuum']}")
+        print(f"   count() sem ler colunas (via metadados do _delta_log): {res['count_v0_pos_vacuum_metadados']}")
+        print(f"   select(...).collect() (tenta abrir Parquet apagado)  : {res['erro_time_travel_pos_vacuum']}")
         print("2) Desconfie da IA (#1) - reprocessar lote com append vs. MERGE idempotente:")
         print(f"   Esperado : n={res['esperado_n']} | soma={res['esperado_soma']:.2f}")
         print(f"   IA append: n={res['ia_append_n']} | soma={res['ia_append_soma']:.2f} (DUPLICADO!)")

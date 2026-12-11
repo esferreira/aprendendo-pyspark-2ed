@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import sys
+import time
+import urllib.error
 import urllib.request
 
 RAIZ_REPO = Path(__file__).resolve().parents[3]
@@ -18,9 +21,19 @@ from aprendendo_pyspark.sessao import criar_sessao
 from capitulos.cap13_lendo_o_plano.exemplos._comum_cap13 import carregar_cvm_cap13
 
 
-def _get_json(url: str) -> list[dict[str, object]]:
-    with urllib.request.urlopen(url, timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def _get_json(url: str, tentativas: int = 5, timeout_s: float = 30.0) -> list[dict[str, object]]:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    ultimo_erro: Exception | None = None
+    for tentativa in range(1, tentativas + 1):
+        try:
+            with opener.open(url, timeout=timeout_s) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            ultimo_erro = exc
+            if tentativa < tentativas:
+                time.sleep(1.5 * tentativa)
+    assert ultimo_erro is not None
+    raise ultimo_erro
 
 
 def coletar_metricas_spark_ui(
@@ -88,7 +101,26 @@ def coletar_metricas_spark_ui(
         spark.conf.set("spark.sql.shuffle.partitions", orig_parts)
 
 
-def main() -> None:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Exemplo 4 do Cap. 13: leitura da Spark UI via API REST e inspecao visual."
+    )
+    parser.add_argument(
+        "--manter-ui",
+        action="store_true",
+        help="Mantem a SparkSession aberta apos imprimir as metricas ate voce pressionar Enter.",
+    )
+    parser.add_argument(
+        "--esperar-segundos",
+        type=float,
+        default=0.0,
+        help="Mantem a Spark UI viva por N segundos apos imprimir as metricas (util com -p 127.0.0.1:4040:4040).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _parse_args(argv)
     spark = criar_sessao("cap13_ex04_spark_ui", master="local[2]", particoes_shuffle=4)
     try:
         res = coletar_metricas_spark_ui(spark)
@@ -103,6 +135,18 @@ def main() -> None:
                 f"shuffle_read={st['shuffleReadBytes']:>6} B | shuffle_write={st['shuffleWriteBytes']:>6} B | "
                 f"tempo_exec={st['executorRunTimeMs']:>4} ms | {st['description']}"
             )
+        if args.esperar_segundos > 0:
+            print(
+                f"\nSpark UI ativa em {res['ui_url']} (aguardando {args.esperar_segundos:.0f} s para inspecao)...",
+                flush=True,
+            )
+            time.sleep(args.esperar_segundos)
+        elif args.manter_ui:
+            print(
+                f"\nSpark UI ativa em {res['ui_url']}. Abra no navegador e pressione Enter para encerrar...",
+                flush=True,
+            )
+            input()
     finally:
         spark.stop()
 

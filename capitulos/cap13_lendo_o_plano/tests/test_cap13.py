@@ -79,7 +79,15 @@ def test_cap13_exemplos_em_memoria(spark, tmp_path: Path) -> None:
     assert r5["antes_tem_is_final_false"] is True
     assert r5["depois_tem_is_final_true"] is True
     assert r5["particoes_ia"] == 200
+    assert r5["particoes_repart_aqe_on"] == 200
     assert r5["particoes_auditada"] < 200
+    assert r5["exchanges_ia"] == 1
+    assert r5["exchanges_repart_aqe_on"] == 1
+    assert r5["exchanges_auditada"] == 1
+    assert "REPARTITION_BY_NUM" in r5["plano_ia_exec"]
+    assert "partial_count" not in r5["plano_ia_exec"]
+    assert "partial_count" in r5["plano_aud_exec"]
+    assert "AQEShuffleRead coalesced" in r5["plano_aud_exec"]
     assert r5["totais_identicos"] is True
 
 

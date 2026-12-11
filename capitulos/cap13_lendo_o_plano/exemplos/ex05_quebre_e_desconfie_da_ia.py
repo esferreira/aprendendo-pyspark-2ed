@@ -23,6 +23,12 @@ from capitulos.cap13_lendo_o_plano.exemplos._comum_cap13 import (
 )
 
 
+def _contar_exchanges_final(plano: str) -> int:
+    """Conta ocorrencias de Exchange apenas no Final Plan (evita contar Initial Plan duplicado do AQE)."""
+    trecho_final = plano.split("+- == Initial Plan ==")[0]
+    return trecho_final.count("Exchange")
+
+
 def executar_quebras_e_ia(
     spark: SparkSession,
     caminho_csv: Path | str | None = None,
@@ -45,11 +51,16 @@ def executar_quebras_e_ia(
         plano_depois = capturar_plano_executado(df_agg)
 
         # 2. DESCONFIE DA IA: "desligue o AQE + shuffle.partitions=200 + repartition(200) antes de groupBy"
+        # Medimos tambem o efeito isolado de repartition(200) com AQE ON para separar as duas armadilhas.
         tempos_ia: list[float] = []
+        tempos_repart_aqe: list[float] = []
         tempos_aud: list[float] = []
         divergencias: list[str] = []
 
         q_ia = df_base.repartition(200, "DT_COMPTC").groupBy("DT_COMPTC").agg(
+            F.count("*").alias("qtd"), F.round(F.sum("VL_PATRIM_LIQ"), 2).alias("soma")
+        )
+        q_repart_aqe = df_base.repartition(200, "DT_COMPTC").groupBy("DT_COMPTC").agg(
             F.count("*").alias("qtd"), F.round(F.sum("VL_PATRIM_LIQ"), 2).alias("soma")
         )
         q_aud = df_base.groupBy("DT_COMPTC").agg(
@@ -57,8 +68,10 @@ def executar_quebras_e_ia(
         )
 
         plano_ia_exec = ""
+        plano_repart_aqe_exec = ""
         plano_aud_exec = ""
         parts_ia = 0
+        parts_repart_aqe = 0
         parts_aud = 0
 
         for idx in range(rodadas):
@@ -74,23 +87,42 @@ def executar_quebras_e_ia(
             spark.conf.set("spark.sql.shuffle.partitions", "200")
             spark.conf.set("spark.sql.adaptive.enabled", "true")
             t0 = time.perf_counter()
+            r_rep = q_repart_aqe.orderBy("DT_COMPTC").collect()
+            tempos_repart_aqe.append(round(time.perf_counter() - t0, 3))
+            if idx == 0:
+                parts_repart_aqe = q_repart_aqe.rdd.getNumPartitions()
+                plano_repart_aqe_exec = capturar_plano_executado(q_repart_aqe)
+
+            spark.conf.set("spark.sql.shuffle.partitions", "200")
+            spark.conf.set("spark.sql.adaptive.enabled", "true")
+            t0 = time.perf_counter()
             r_aud = q_aud.orderBy("DT_COMPTC").collect()
             tempos_aud.append(round(time.perf_counter() - t0, 3))
             if idx == 0:
                 parts_aud = q_aud.rdd.getNumPartitions()
                 plano_aud_exec = capturar_plano_executado(q_aud)
 
-            if len(r_ia) != len(r_aud):
-                divergencias.append(f"rodada {idx+1}: len ia={len(r_ia)} aud={len(r_aud)}")
+            if len(r_ia) != len(r_aud) or len(r_rep) != len(r_aud):
+                divergencias.append(f"rodada {idx+1}: len ia={len(r_ia)} rep={len(r_rep)} aud={len(r_aud)}")
             else:
-                for row_i, row_a in zip(r_ia, r_aud):
-                    if row_i["DT_COMPTC"] != row_a["DT_COMPTC"] or row_i["qtd"] != row_a["qtd"] or not math.isclose(
-                        float(row_i["soma"] or 0.0), float(row_a["soma"] or 0.0), rel_tol=1e-9, abs_tol=1e-2
+                for row_i, row_r, row_a in zip(r_ia, r_rep, r_aud):
+                    if (
+                        row_i["DT_COMPTC"] != row_a["DT_COMPTC"]
+                        or row_r["DT_COMPTC"] != row_a["DT_COMPTC"]
+                        or row_i["qtd"] != row_a["qtd"]
+                        or row_r["qtd"] != row_a["qtd"]
+                        or not math.isclose(
+                            float(row_i["soma"] or 0.0), float(row_a["soma"] or 0.0), rel_tol=1e-9, abs_tol=1e-2
+                        )
+                        or not math.isclose(
+                            float(row_r["soma"] or 0.0), float(row_a["soma"] or 0.0), rel_tol=1e-9, abs_tol=1e-2
+                        )
                     ):
-                        divergencias.append(f"rodada {idx+1}: divergencia em {row_i['DT_COMPTC']}")
+                        divergencias.append(f"rodada {idx+1}: divergencia em {row_a['DT_COMPTC']}")
                         break
 
         med_ia = round(statistics.median(tempos_ia), 3)
+        med_repart_aqe = round(statistics.median(tempos_repart_aqe), 3)
         med_aud = round(statistics.median(tempos_aud), 3)
         df_base.unpersist()
         return {
@@ -99,14 +131,22 @@ def executar_quebras_e_ia(
             "depois_tem_is_final_true": "isFinalPlan=true" in plano_depois,
             "depois_tem_coalesced": "AQEShuffleRead coalesced" in plano_depois,
             "particoes_ia": int(parts_ia),
+            "particoes_repart_aqe_on": int(parts_repart_aqe),
             "particoes_auditada": int(parts_aud),
-            "exchanges_ia": plano_ia_exec.count("Exchange"),
-            "exchanges_auditada": plano_aud_exec.count("Exchange"),
+            "exchanges_ia": _contar_exchanges_final(plano_ia_exec),
+            "exchanges_repart_aqe_on": _contar_exchanges_final(plano_repart_aqe_exec),
+            "exchanges_auditada": _contar_exchanges_final(plano_aud_exec),
             "tempos_ia": tempos_ia,
+            "tempos_repart_aqe_on": tempos_repart_aqe,
             "tempos_auditada": tempos_aud,
             "mediana_ia_s": med_ia,
+            "mediana_repart_aqe_on_s": med_repart_aqe,
             "mediana_auditada_s": med_aud,
             "fator": round(med_ia / med_aud, 2) if med_aud else 0.0,
+            "fator_repart_isolado": round(med_repart_aqe / med_aud, 2) if med_aud else 0.0,
+            "plano_ia_exec": plano_ia_exec,
+            "plano_repart_aqe_on_exec": plano_repart_aqe_exec,
+            "plano_aud_exec": plano_aud_exec,
             "totais_identicos": len(divergencias) == 0,
             "divergencias": divergencias,
         }
@@ -126,19 +166,27 @@ def main() -> None:
             f"depois(isFinalPlan=true)={res['depois_tem_is_final_true']} | "
             f"AQEShuffleRead coalesced={res['depois_tem_coalesced']}"
         )
-        print("2) Desconfie da IA (AQE OFF + repartition(200) vs. AQE ON sem repartition):")
+        print("2) Desconfie da IA (AQE OFF + repartition(200) vs. repartition(200) com AQE ON vs. AQE ON sem repartition):")
         print(
-            f"   IA (AQE OFF + repartition 200) -> particoes_finais={res['particoes_ia']} | "
+            f"   IA (AQE OFF + repartition 200)      -> particoes={res['particoes_ia']} | exchanges={res['exchanges_ia']} | "
             f"tempos={res['tempos_ia']} -> mediana {res['mediana_ia_s']:.3f} s"
         )
         print(
-            f"   Auditada (AQE ON sem shuffle)  -> particoes_finais={res['particoes_auditada']} | "
+            f"   Isolada (AQE ON + repartition 200)  -> particoes={res['particoes_repart_aqe_on']} | exchanges={res['exchanges_repart_aqe_on']} | "
+            f"tempos={res['tempos_repart_aqe_on']} -> mediana {res['mediana_repart_aqe_on_s']:.3f} s"
+        )
+        print(
+            f"   Auditada (AQE ON sem repartition)   -> particoes={res['particoes_auditada']} | exchanges={res['exchanges_auditada']} | "
             f"tempos={res['tempos_auditada']} -> mediana {res['mediana_auditada_s']:.3f} s"
         )
         print(
-            f"   Fator medido={res['fator']:.2f}x | Totais identicos={res['totais_identicos']} "
-            f"| divergencias={res['divergencias']}"
+            f"   Fator IA vs Auditada={res['fator']:.2f}x | Fator repartition isolado={res['fator_repart_isolado']:.2f}x | "
+            f"Totais identicos={res['totais_identicos']} | divergencias={res['divergencias']}"
         )
+        print("\n--- Plano fisico IA (AQE OFF + repartition(200)) ---")
+        print(res["plano_ia_exec"].strip())
+        print("\n--- Plano fisico Auditada (AQE ON sem repartition) ---")
+        print(res["plano_aud_exec"].strip())
     finally:
         spark.stop()
 

@@ -90,4 +90,5 @@ docker run --rm -v "${PWD}:/app" -w /app aprendendo-pyspark-2ed-delta pytest cap
 | Cap. 11 — Formatos e fontes de dados | `capitulos/cap11_formatos_e_fontes/` | Completo |
 | Cap. 12 — Delta Lake: a tabela que lembra | `capitulos/cap12_delta_lake/` | Completo (`Dockerfile.delta`) |
 | Cap. 13 — Lendo o plano de execução | `capitulos/cap13_lendo_o_plano/` | Completo (`ex02` via Docker) |
+| Cap. 14 — Os vilões da performance | `capitulos/cap14_viloes_performance/` | Completo (Windows e Docker) |
 | Demais capítulos e projeto final | Lotes 3 e 4 | Planejados conforme `SUMARIO.md` |

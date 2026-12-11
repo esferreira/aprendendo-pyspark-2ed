@@ -1,4 +1,16 @@
-"""Helpers de gravacao verificada para contornar perdas silenciosas em mounts no Windows."""
+"""Helpers de gravacao verificada para ambiente local/Docker (execucao em no unico).
+
+Limitacoes importantes:
+- O staging em ``/tmp`` combinado com ``shutil.copytree`` pressupoe execucao local
+  em no unico (como ``local[*]`` dentro do conteiner Docker do livro).
+- Em clusters distribuidos (YARN, Kubernetes, Databricks), cada executor possui
+  seu proprio ``/tmp`` isolado — gravar em ``file:///tmp`` faria o driver nao
+  enxergar os arquivos gravados em outros nos.
+- Caminhos de armazenamento de objetos na nuvem (``s3://``, ``abfss://``, ``gs://``)
+  nao sao manipulados via ``pathlib.Path`` nem ``shutil.copytree``. Em producao
+  distribuida, substitua esse staging por formato transacional (Delta Lake, Cap. 12)
+  e confira contagens/somas distribuídas via Spark (``count()`` e ``sum()``).
+"""
 
 from __future__ import annotations
 
@@ -46,7 +58,11 @@ def gravar_com_staging_e_verificacao(
     usar_staging_tmp: bool | None = None,
     contexto: str = "gravacao",
 ) -> int:
-    """Executa gravacao com staging em /tmp no Linux e reconfere contagem no destino final."""
+    """Executa gravacao local com staging em /tmp no Linux e reconfere contagem no destino.
+
+    Restrito a caminhos locais do sistema de arquivos em no unico (nao suporta
+    ``/tmp`` entre executores de cluster nem URIs de nuvem ``s3://``/``abfss://``).
+    """
     destino = Path(pasta_destino)
     em_staging = substituir and _deve_usar_staging_tmp(destino, usar_staging_tmp)
 

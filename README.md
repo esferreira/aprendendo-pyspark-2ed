@@ -14,7 +14,7 @@ Código executável, dados sintéticos, roteiros de dados abertos, exercícios e
 
 ### Nota sobre versões e Delta Lake
 Este repositório fixa **`pyspark[connect]==4.3.0`**, última versão estável da série Spark 4.x na data de abertura da edição (`30/10/2026`).  
-Em `10/12/2026`, o pacote `delta-spark==4.4.1` declara compatibilidade até `pyspark<=4.2.0`; por isso, os recursos de Delta Lake serão tratados em ambiente dedicado quando chegarmos ao Capítulo 12.
+Como o pacote `delta-spark==4.4.1` declara dependência `pyspark<=4.2.0,>=4.0.1`, o **Capítulo 12 (Delta Lake)** utiliza uma imagem Docker isolada (`Dockerfile.delta` → `aprendendo-pyspark-2ed-delta` com `pyspark==4.2.0` + `delta-spark==4.4.1`), preservando `pyproject.toml` e os Capítulos 1–11 intactos em `pyspark==4.3.0`.
 
 ---
 
@@ -58,6 +58,19 @@ docker run --rm -v "${PWD}:/app" -w /app -p 127.0.0.1:4040:4040 aprendendo-pyspa
 .\scripts\jupyter_docker.ps1
 ```
 
+### Imagem dedicada do Capítulo 12 (Delta Lake `4.4.1` + PySpark `4.2.0`)
+
+```bash
+docker build -f Dockerfile.delta -t aprendendo-pyspark-2ed-delta .
+docker run --rm -v "${PWD}:/app" -w /app aprendendo-pyspark-2ed-delta pytest capitulos/cap12_delta_lake/tests -v
+
+# Gabarito do Cap. 12:
+docker run --rm -v "${PWD}:/app" -w /app aprendendo-pyspark-2ed-delta pytest capitulos/cap12_delta_lake/tests --gabarito -v
+
+# JupyterLab com suporte a Delta Lake:
+.\scripts\jupyter_docker.ps1 -Imagem aprendendo-pyspark-2ed-delta
+```
+
 ---
 
 ## 3. Mapa Capítulo → Pasta
@@ -75,4 +88,5 @@ docker run --rm -v "${PWD}:/app" -w /app -p 127.0.0.1:4040:4040 aprendendo-pyspa
 | Cap. 9 — Dados bagunçados e semiestruturados | `capitulos/cap09_dados_semiestruturados/` | Completo |
 | Cap. 10 — Estendendo o PySpark | `capitulos/cap10_estendendo_pyspark/` | Completo |
 | Cap. 11 — Formatos e fontes de dados | `capitulos/cap11_formatos_e_fontes/` | Completo |
+| Cap. 12 — Delta Lake: a tabela que lembra | `capitulos/cap12_delta_lake/` | Completo (`Dockerfile.delta`) |
 | Demais capítulos e projeto final | Lotes 3 e 4 | Planejados conforme `SUMARIO.md` |

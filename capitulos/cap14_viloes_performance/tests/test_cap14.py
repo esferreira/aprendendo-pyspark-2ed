@@ -51,6 +51,7 @@ def test_cap14_ex01_ex02_ex04_ex05_em_memoria(spark, tmp_path: Path) -> None:
     )
     assert "SortMergeJoin" in str(r1["plano_smj"])
     assert "BroadcastHashJoin" in str(r1["plano_broadcast"])
+    assert int(r1["shuffle_write_so_broadcast"]) < int(r1["shuffle_write_smj"])
     assert int(r1["shuffle_write_smj"]) > int(r1["shuffle_write_broadcast"])
     assert r1["totais_identicos"] is True
 
@@ -62,8 +63,13 @@ def test_cap14_ex01_ex02_ex04_ex05_em_memoria(spark, tmp_path: Path) -> None:
     assert r2["stats_sem_salt"]["max_records"] > r2["stats_com_salt"]["max_records"]
 
     r4 = ex04_vilao_particoes_e_cache.demonstrar_particoes_e_cache(
-        spark, caminho_csv=csv_sint
+        spark, caminho_csv=csv_sint, rodadas_parts=2
     )
+    assert r4["particoes"][1]["num_tasks_consumidor"] == 1
+    assert r4["particoes"][4]["num_tasks_consumidor"] == 4
+    assert r4["particoes"][200]["num_tasks_consumidor"] == 200
+    assert "Deserialized" in str(r4["storage_level_cache"])
+    assert "Serialized" in str(r4["storage_level_persist"])
     assert r4["rdds_storage_antes_acao"] == 0
     assert r4["rdds_storage_ativo"] >= 1
     assert r4["memoria_cache_bytes"] > 0
@@ -74,6 +80,7 @@ def test_cap14_ex01_ex02_ex04_ex05_em_memoria(spark, tmp_path: Path) -> None:
     )
     assert r5["memoria_cache_bruto_bytes"] > r5["memoria_cache_enxuto_bytes"]
     assert "BroadcastHashJoin" in str(r5["plano_auditada"])
+    assert int(r5["exchanges_auditada"]) < int(r5["exchanges_aqe_on"])
     assert r5["totais_identicos"] is True
 
 

@@ -1,4 +1,4 @@
-"""Exemplo 1 do Cap. 14: Vilao 1 — Shuffle excessivo (SortMergeJoin vs. BroadcastHashJoin)."""
+"""Exemplo 1 do Cap. 14: Vilao 1 — Shuffle excessivo (variantes isoladas com aquecimento e alternancia)."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def comparar_shuffle_vs_broadcast(
     caminho_csv: Path | str | None = None,
     rodadas: int = 3,
 ) -> dict[str, object]:
-    """Compara SortMergeJoin com filtro tardio vs. filtro previo + BroadcastHashJoin."""
+    """Compara SortMergeJoin (vilao), apenas Broadcast (isolada) e Pre-filtro + Broadcast + AQE."""
     orig_bcast = spark.conf.get("spark.sql.autoBroadcastJoinThreshold", "10485760")
     orig_aqe = spark.conf.get("spark.sql.adaptive.enabled", "true")
     orig_parts = spark.conf.get("spark.sql.shuffle.partitions", "200")
@@ -55,94 +55,110 @@ def comparar_shuffle_vs_broadcast(
         )
         linhas_dim = df_dim.count()
 
-        tempos_smj: list[float] = []
-        tempos_bcast: list[float] = []
-        plano_smj = ""
-        plano_bcast = ""
-        sw_smj = sr_smj = 0
-        sw_bcast = sr_bcast = 0
+        # Aquecimento antes de cronometrar
+        df_base.filter(F.col("VL_PATRIM_LIQ") >= 1e9).join(F.broadcast(df_dim), "DT_COMPTC").count()
+
+        tempos: dict[str, list[float]] = {"vilao": [], "so_bcast": [], "completo": []}
+        planos: dict[str, str] = {"vilao": "", "so_bcast": "", "completo": ""}
+        shuffle_stats: dict[str, tuple[int, int]] = {"vilao": (0, 0), "so_bcast": (0, 0), "completo": (0, 0)}
         divergencias: list[str] = []
 
+        ciclos = [
+            ("vilao", "so_bcast", "completo"),
+            ("completo", "so_bcast", "vilao"),
+            ("so_bcast", "completo", "vilao"),
+        ]
+
         for idx in range(rodadas):
-            tag_smj = "Cap14 Ex01 - SortMergeJoin [ref]" if idx == 0 else f"Cap14 Ex01 - SortMergeJoin [r{idx+1}]"
-            tag_bc = "Cap14 Ex01 - BroadcastHashJoin [ref]" if idx == 0 else f"Cap14 Ex01 - BroadcastHashJoin [r{idx+1}]"
+            ordem = ciclos[idx % len(ciclos)]
+            coletas: dict[str, list[object]] = {}
+            for nome in ordem:
+                tag = f"Cap14 Ex01 - {nome} [{'ref' if idx == 0 else f'r{idx+1}'}]"
+                if nome == "vilao":
+                    spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
+                    spark.conf.set("spark.sql.adaptive.enabled", "false")
+                    spark.conf.set("spark.sql.shuffle.partitions", "16")
+                    df_j = df_base.join(df_dim, on="DT_COMPTC", how="inner").filter(
+                        (F.col("VL_PATRIM_LIQ") * F.col("peso_dia")) >= 1e9
+                    )
+                elif nome == "so_bcast":
+                    spark.conf.set("spark.sql.autoBroadcastJoinThreshold", orig_bcast)
+                    spark.conf.set("spark.sql.adaptive.enabled", "false")
+                    spark.conf.set("spark.sql.shuffle.partitions", "16")
+                    df_j = df_base.join(F.broadcast(df_dim), on="DT_COMPTC", how="inner").filter(
+                        (F.col("VL_PATRIM_LIQ") * F.col("peso_dia")) >= 1e9
+                    )
+                else:
+                    spark.conf.set("spark.sql.autoBroadcastJoinThreshold", orig_bcast)
+                    spark.conf.set("spark.sql.adaptive.enabled", "true")
+                    spark.conf.set("spark.sql.shuffle.partitions", "16")
+                    df_j = (
+                        df_base.filter(F.col("VL_PATRIM_LIQ") >= (1e9 / 1.05))
+                        .join(F.broadcast(df_dim), on="DT_COMPTC", how="inner")
+                        .filter((F.col("VL_PATRIM_LIQ") * F.col("peso_dia")) >= 1e9)
+                    )
 
-            spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
-            spark.conf.set("spark.sql.adaptive.enabled", "false")
-            spark.conf.set("spark.sql.shuffle.partitions", "16")
-            spark.sparkContext.setJobDescription(tag_smj)
-
-            q_smj = (
-                df_base.join(df_dim, on="DT_COMPTC", how="inner")
-                .filter((F.col("VL_PATRIM_LIQ") * F.col("peso_dia")) >= 1e9)
-                .groupBy("DT_COMPTC", "etiqueta_mes")
-                .agg(
-                    F.count("*").alias("qtd"),
-                    F.round(F.sum(F.col("VL_PATRIM_LIQ") * F.col("peso_dia")), 2).alias("soma_ponderada"),
+                q = (
+                    df_j.groupBy("DT_COMPTC", "etiqueta_mes")
+                    .agg(
+                        F.count("*").alias("qtd"),
+                        F.round(F.sum(F.col("VL_PATRIM_LIQ") * F.col("peso_dia")), 2).alias("soma_ponderada"),
+                    )
+                    .orderBy("DT_COMPTC")
                 )
-                .orderBy("DT_COMPTC")
-            )
-            t0 = time.perf_counter()
-            res_smj = q_smj.collect()
-            tempos_smj.append(round(time.perf_counter() - t0, 3))
-            if idx == 0:
-                plano_smj = capturar_plano_executado(q_smj)
-                sw_smj, sr_smj = _somar_shuffle_stages(spark, tag_smj)
+                spark.sparkContext.setJobDescription(tag)
+                t0 = time.perf_counter()
+                coletas[nome] = q.collect()
+                tempos[nome].append(round(time.perf_counter() - t0, 3))
+                if idx == 0:
+                    planos[nome] = capturar_plano_executado(q)
+                    shuffle_stats[nome] = _somar_shuffle_stages(spark, tag)
 
-            spark.conf.set("spark.sql.autoBroadcastJoinThreshold", orig_bcast)
-            spark.conf.set("spark.sql.adaptive.enabled", "true")
-            spark.conf.set("spark.sql.shuffle.partitions", "16")
-            spark.sparkContext.setJobDescription(tag_bc)
-
-            q_bc = (
-                df_base.filter(F.col("VL_PATRIM_LIQ") >= (1e9 / 1.05))
-                .join(F.broadcast(df_dim), on="DT_COMPTC", how="inner")
-                .filter((F.col("VL_PATRIM_LIQ") * F.col("peso_dia")) >= 1e9)
-                .groupBy("DT_COMPTC", "etiqueta_mes")
-                .agg(
-                    F.count("*").alias("qtd"),
-                    F.round(F.sum(F.col("VL_PATRIM_LIQ") * F.col("peso_dia")), 2).alias("soma_ponderada"),
-                )
-                .orderBy("DT_COMPTC")
-            )
-            t0 = time.perf_counter()
-            res_bc = q_bc.collect()
-            tempos_bcast.append(round(time.perf_counter() - t0, 3))
-            if idx == 0:
-                plano_bcast = capturar_plano_executado(q_bc)
-                sw_bcast, sr_bcast = _somar_shuffle_stages(spark, tag_bc)
-
-            if len(res_smj) != len(res_bc):
-                divergencias.append(f"rodada {idx+1}: len smj={len(res_smj)} bc={len(res_bc)}")
-            else:
-                for row_s, row_b in zip(res_smj, res_bc):
-                    if row_s["DT_COMPTC"] != row_b["DT_COMPTC"] or row_s["qtd"] != row_b["qtd"]:
-                        divergencias.append(f"rodada {idx+1}: divergencia em {row_s['DT_COMPTC']}")
-                        break
+            ref = coletas["completo"]
+            for nome in ("vilao", "so_bcast"):
+                if len(coletas[nome]) != len(ref):
+                    divergencias.append(f"rodada {idx+1}: len {nome}={len(coletas[nome])} vs completo={len(ref)}")
+                else:
+                    for a, b in zip(coletas[nome], ref):
+                        if a["DT_COMPTC"] != b["DT_COMPTC"] or a["qtd"] != b["qtd"]:
+                            divergencias.append(f"rodada {idx+1}: divergencia em {nome} {a['DT_COMPTC']}")
+                            break
 
         spark.sparkContext.setJobDescription("")
         df_base.unpersist()
         df_dim.unpersist()
 
-        med_smj = round(statistics.median(tempos_smj), 3)
-        med_bc = round(statistics.median(tempos_bcast), 3)
+        med_vilao = round(statistics.median(tempos["vilao"]), 3)
+        med_so_bc = round(statistics.median(tempos["so_bcast"]), 3)
+        med_comp = round(statistics.median(tempos["completo"]), 3)
+        sw_smj, sr_smj = shuffle_stats["vilao"]
+        sw_so_bc, sr_so_bc = shuffle_stats["so_bcast"]
+        sw_comp, sr_comp = shuffle_stats["completo"]
+
         return {
             "linhas_base": int(linhas_base),
             "linhas_dim": int(linhas_dim),
-            "exchanges_smj": contar_exchanges_final(plano_smj),
-            "exchanges_broadcast": contar_exchanges_final(plano_bcast),
+            "exchanges_smj": contar_exchanges_final(planos["vilao"]),
+            "exchanges_so_broadcast": contar_exchanges_final(planos["so_bcast"]),
+            "exchanges_broadcast": contar_exchanges_final(planos["completo"]),
             "shuffle_write_smj": int(sw_smj),
             "shuffle_read_smj": int(sr_smj),
-            "shuffle_write_broadcast": int(sw_bcast),
-            "shuffle_read_broadcast": int(sr_bcast),
-            "reducao_shuffle_write_x": round(sw_smj / max(sw_bcast, 1), 1),
-            "tempos_smj": tempos_smj,
-            "tempos_broadcast": tempos_bcast,
-            "mediana_smj_s": med_smj,
-            "mediana_broadcast_s": med_bc,
-            "ganho_x": round(med_smj / med_bc, 2) if med_bc else 0.0,
-            "plano_smj": plano_smj,
-            "plano_broadcast": plano_bcast,
+            "shuffle_write_so_broadcast": int(sw_so_bc),
+            "shuffle_read_so_broadcast": int(sr_so_bc),
+            "shuffle_write_broadcast": int(sw_comp),
+            "shuffle_read_broadcast": int(sr_comp),
+            "reducao_so_broadcast_x": round(sw_smj / max(sw_so_bc, 1), 1),
+            "reducao_shuffle_write_x": round(sw_smj / max(sw_comp, 1), 1),
+            "tempos_smj": tempos["vilao"],
+            "tempos_so_broadcast": tempos["so_bcast"],
+            "tempos_broadcast": tempos["completo"],
+            "mediana_smj_s": med_vilao,
+            "mediana_so_broadcast_s": med_so_bc,
+            "mediana_broadcast_s": med_comp,
+            "ganho_x": round(med_vilao / med_comp, 2) if med_comp else 0.0,
+            "plano_smj": planos["vilao"],
+            "plano_so_broadcast": planos["so_bcast"],
+            "plano_broadcast": planos["completo"],
             "totais_identicos": len(divergencias) == 0,
             "divergencias": divergencias,
         }
@@ -159,21 +175,26 @@ def main() -> None:
         res = comparar_shuffle_vs_broadcast(spark, rodadas=3)
         print(f"Base CVM: {res['linhas_base']} linhas | Dimensao datas: {res['linhas_dim']} linhas")
         print(
-            f"Vilao (SortMergeJoin + filtro tardio) : mediana={res['mediana_smj_s']:.3f} s | "
+            f"1) Vilao (SMJ + filtro tardio)       : mediana={res['mediana_smj_s']:.3f} s | "
             f"exchanges={res['exchanges_smj']} | shuffle_write={res['shuffle_write_smj']} B"
         )
         print(
-            f"Mitigacao (Filtro previo + Broadcast)  : mediana={res['mediana_broadcast_s']:.3f} s | "
+            f"2) Isolada (So Broadcast, AQE OFF)   : mediana={res['mediana_so_broadcast_s']:.3f} s | "
+            f"exchanges={res['exchanges_so_broadcast']} | shuffle_write={res['shuffle_write_so_broadcast']} B"
+        )
+        print(
+            f"3) Completa (Pre-filtro + Broadcast) : mediana={res['mediana_broadcast_s']:.3f} s | "
             f"exchanges={res['exchanges_broadcast']} | shuffle_write={res['shuffle_write_broadcast']} B"
         )
         print(
-            f"Reducao shuffle_write={res['reducao_shuffle_write_x']}x | "
-            f"Ganho tempo={res['ganho_x']}x | Totais identicos={res['totais_identicos']}"
+            f"Reducao shuffle_write (so Broadcast)={res['reducao_so_broadcast_x']}x | "
+            f"(Completa)={res['reducao_shuffle_write_x']}x | Ganho tempo={res['ganho_x']}x | "
+            f"Totais identicos={res['totais_identicos']}"
         )
         print("\n--- Plano executado: SortMergeJoin (trecho) ---")
         for linha in str(res["plano_smj"]).splitlines()[:10]:
             print(f"  {linha}")
-        print("\n--- Plano executado: BroadcastHashJoin (trecho) ---")
+        print("\n--- Plano executado: Completa BroadcastHashJoin (trecho) ---")
         for linha in str(res["plano_broadcast"]).splitlines()[:10]:
             print(f"  {linha}")
     finally:

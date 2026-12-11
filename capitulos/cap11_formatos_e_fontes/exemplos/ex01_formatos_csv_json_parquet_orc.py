@@ -1,15 +1,20 @@
-"""Exemplo 1 do Cap. 11: comparacao entre CSV, JSON, Parquet (Snappy/Zstd) e ORC + poda."""
+"""Exemplo 1 do Cap. 11: CSV, JSON, Parquet, ORC, poda de colunas e row groups."""
 
 from pathlib import Path
 import shutil
 import statistics
 import time
 
+import pyarrow.parquet as pq
 from pyspark.sql import DataFrame, SparkSession
 import pyspark.sql.functions as F
 import pyspark.sql.types as T
 
 from aprendendo_pyspark.diagnostico import plano_fisico
+from aprendendo_pyspark.escrita import (
+    gravar_com_staging_e_verificacao,
+    gravar_parquet_verificado,
+)
 from aprendendo_pyspark.sessao import criar_sessao
 
 RAIZ_REPO = Path(__file__).resolve().parents[3]
@@ -78,6 +83,39 @@ def medir_arquivos_dados(pasta: Path) -> dict[str, float | int]:
     }
 
 
+def _resumir_row_groups(pasta: Path, limite_pl: float = 1_000_000_000.0) -> dict[str, object]:
+    """Inspeciona rodapes Parquet com PyArrow e conta quantos row groups ficam abaixo do limite."""
+    detalhes = []
+    total_rgs = 0
+    descartaveis = 0
+    for arq in sorted(pasta.glob("*.parquet")):
+        pf = pq.ParquetFile(arq)
+        idx_pl = pf.schema_arrow.get_field_index("VL_PATRIM_LIQ")
+        for g in range(pf.num_row_groups):
+            rg = pf.metadata.row_group(g)
+            st = rg.column(idx_pl).statistics
+            min_v = float(st.min) if st is not None and st.min is not None else None
+            max_v = float(st.max) if st is not None and st.max is not None else None
+            pula = max_v is not None and max_v < limite_pl
+            total_rgs += 1
+            descartaveis += int(pula)
+            detalhes.append(
+                {
+                    "arquivo": arq.name,
+                    "rg": g,
+                    "linhas": rg.num_rows,
+                    "min_pl": min_v,
+                    "max_pl": max_v,
+                    "descartavel": pula,
+                }
+            )
+    return {
+        "total_row_groups": total_rgs,
+        "descartaveis_abaixo_limite": descartaveis,
+        "detalhes": detalhes,
+    }
+
+
 def comparar_formatos_cvm(
     spark: SparkSession,
     caminho_csv: Path | str | None = None,
@@ -85,7 +123,7 @@ def comparar_formatos_cvm(
     rodadas: int = 3,
     coalescer_em: int = 2,
 ) -> dict[str, object]:
-    """Grava os mesmos dados em 5 formatos e compara tamanho em disco e leitura seletiva."""
+    """Grava os mesmos dados em 5 formatos com verificacao, compara tamanho e inspeciona row groups."""
     raiz = Path(pasta_saida)
     if raiz.exists():
         shutil.rmtree(raiz)
@@ -102,34 +140,57 @@ def comparar_formatos_cvm(
         "parquet_zstd": raiz / "parquet_zstd",
         "orc_snappy": raiz / "orc_snappy",
     }
+    pasta_ordenado = raiz / "parquet_ordenado_512k"
 
     tempos_escrita: dict[str, float] = {}
 
     t0 = time.perf_counter()
-    df_saida.write.mode("overwrite").option("header", True).option("sep", ";").csv(
-        str(destinos["csv"])
+    gravar_com_staging_e_verificacao(
+        destinos["csv"],
+        lambda p: df_saida.write.mode("overwrite").option("header", True).option("sep", ";").csv(str(p)),
+        lambda p: spark.read.option("header", True).option("sep", ";").schema(ESQUEMA_CVM).csv(str(p)).count(),
+        total_linhas,
+        contexto="ex01_csv",
     )
     tempos_escrita["csv"] = round(time.perf_counter() - t0, 3)
 
     t0 = time.perf_counter()
-    df_saida.write.mode("overwrite").json(str(destinos["json"]))
+    gravar_com_staging_e_verificacao(
+        destinos["json"],
+        lambda p: df_saida.write.mode("overwrite").json(str(p)),
+        lambda p: spark.read.json(str(p)).count(),
+        total_linhas,
+        contexto="ex01_json",
+    )
     tempos_escrita["json"] = round(time.perf_counter() - t0, 3)
 
     t0 = time.perf_counter()
-    df_saida.write.mode("overwrite").option("compression", "snappy").parquet(
-        str(destinos["parquet_snappy"])
+    gravar_parquet_verificado(
+        df_saida,
+        destinos["parquet_snappy"],
+        total_linhas,
+        compressao="snappy",
+        contexto="ex01_parquet_snappy",
     )
     tempos_escrita["parquet_snappy"] = round(time.perf_counter() - t0, 3)
 
     t0 = time.perf_counter()
-    df_saida.write.mode("overwrite").option("compression", "zstd").parquet(
-        str(destinos["parquet_zstd"])
+    gravar_parquet_verificado(
+        df_saida,
+        destinos["parquet_zstd"],
+        total_linhas,
+        compressao="zstd",
+        contexto="ex01_parquet_zstd",
     )
     tempos_escrita["parquet_zstd"] = round(time.perf_counter() - t0, 3)
 
     t0 = time.perf_counter()
-    df_saida.write.mode("overwrite").option("compression", "snappy").orc(
-        str(destinos["orc_snappy"])
+    gravar_com_staging_e_verificacao(
+        destinos["orc_snappy"],
+        lambda p: df_saida.write.mode("overwrite").option("compression", "snappy").orc(str(p)),
+        lambda p: spark.read.orc(str(p)).count(),
+        total_linhas,
+        contexto="ex01_orc_snappy",
     )
     tempos_escrita["orc_snappy"] = round(time.perf_counter() - t0, 3)
 
@@ -175,6 +236,24 @@ def comparar_formatos_cvm(
         tempos_parquet.append(round(time.perf_counter() - t0, 3))
         resumo_parquet = (int(row_pq["n"]), round(float(row_pq["soma"] or 0.0), 2))
 
+    # Demonstracao real de poda de row groups: ordenar por VL_PATRIM_LIQ e reduzir parquet.block.size
+    rg_padrao = _resumir_row_groups(destinos["parquet_snappy"])
+    df_ord = (
+        spark.read.parquet(str(destinos["parquet_snappy"]))
+        .select("CNPJ_FUNDO_CLASSE", "DT_COMPTC", "VL_PATRIM_LIQ")
+        .orderBy("VL_PATRIM_LIQ")
+        .coalesce(1)
+    )
+    gravar_parquet_verificado(
+        df_ord,
+        pasta_ordenado,
+        total_linhas,
+        compressao="snappy",
+        opcoes={"parquet.block.size": 524288},
+        contexto="ex01_parquet_ordenado_512k",
+    )
+    rg_ordenado = _resumir_row_groups(pasta_ordenado)
+
     return {
         "total_linhas": total_linhas,
         "tempos_escrita": tempos_escrita,
@@ -187,14 +266,18 @@ def comparar_formatos_cvm(
         "mediana_parquet_s": round(statistics.median(tempos_parquet), 3),
         "resultados_iguais": resumo_csv == resumo_parquet,
         "resumo_consulta": resumo_parquet,
+        "row_groups_padrao": rg_padrao,
+        "row_groups_ordenado": rg_ordenado,
     }
 
 
 def main() -> None:
-    spark = criar_sessao("cap11_ex01_formatos", master="local[2]", particoes_shuffle=4)
+    spark = criar_sessao(
+        "cap11_ex01_formatos", master="local[2]", particoes_shuffle=4, memoria_driver="512m"
+    )
     try:
         res = comparar_formatos_cvm(spark)
-        print(f"Total de linhas gravadas por formato: {res['total_linhas']}")
+        print(f"Total de linhas gravadas e conferidas em todos os formatos: {res['total_linhas']}")
         print("\n--- Tamanho em disco e tempo de escrita (2 arquivos por formato) ---")
         for fmt, info in res["metricas_disco"].items():
             t_esc = res["tempos_escrita"][fmt]
@@ -214,6 +297,34 @@ def main() -> None:
         print(res["plano_csv"])
         print("\nPlano fisico Parquet (Batched, ReadSchema com 2 cols e PushedFilters):")
         print(res["plano_parquet"])
+
+        rg_p = res["row_groups_padrao"]
+        rg_o = res["row_groups_ordenado"]
+        print("\n--- Auditoria real de row groups no rodape Parquet (VL_PATRIM_LIQ >= 1B) ---")
+        print(
+            f"Parquet padrao (sem ordenacao): {rg_p['total_row_groups']} row groups | "
+            f"descartaveis(<1B)={rg_p['descartaveis_abaixo_limite']}"
+        )
+        for d in rg_p["detalhes"]:
+            print(
+                f"  {d['arquivo']} rg[{d['rg']}]: linhas={d['linhas']} "
+                f"min={d['min_pl']} max={d['max_pl']} descartavel={d['descartavel']}"
+            )
+        print(
+            f"Parquet ordenado (parquet.block.size=512KB): {rg_o['total_row_groups']} row groups | "
+            f"descartaveis(<1B)={rg_o['descartaveis_abaixo_limite']}"
+        )
+        for d in rg_o["detalhes"][:5]:
+            print(
+                f"  {d['arquivo']} rg[{d['rg']}]: linhas={d['linhas']} "
+                f"min={d['min_pl']} max={d['max_pl']} descartavel={d['descartavel']}"
+            )
+        if len(rg_o["detalhes"]) > 5:
+            d_ult = rg_o["detalhes"][-1]
+            print(
+                f"  ... ultimo rg[{d_ult['rg']}]: linhas={d_ult['linhas']} "
+                f"min={d_ult['min_pl']} max={d_ult['max_pl']} descartavel={d_ult['descartavel']}"
+            )
     finally:
         spark.stop()
 

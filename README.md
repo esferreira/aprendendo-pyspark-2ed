@@ -52,7 +52,7 @@ uv run python dados/baixar_dados.py
 
 ```bash
 docker build -t aprendendo-pyspark-2ed .
-docker run --rm -v "${PWD}:/app" -w /app -p 4040:4040 aprendendo-pyspark-2ed uv run --no-sync pytest -v
+docker run --rm -v "${PWD}:/app" -w /app -p 127.0.0.1:4040:4040 aprendendo-pyspark-2ed uv run --no-sync pytest -v
 
 # JupyterLab dentro do contêiner (obrigatório a partir do Cap. 11 para gravar em disco via notebook):
 .\scripts\jupyter_docker.ps1

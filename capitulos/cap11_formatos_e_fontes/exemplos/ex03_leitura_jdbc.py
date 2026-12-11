@@ -7,6 +7,7 @@ from pyspark.sql import SparkSession
 import pyspark.sql.functions as F
 
 from aprendendo_pyspark.diagnostico import plano_fisico
+from aprendendo_pyspark.escrita import verificar_contagem_linhas
 from aprendendo_pyspark.sessao import criar_sessao
 
 RAIZ_REPO = Path(__file__).resolve().parents[3]
@@ -67,6 +68,7 @@ def demonstrar_jdbc_derby(
     url = f"jdbc:derby:{banco.as_posix()};create=true"
 
     df_mun = carregar_municipios_plano(spark, caminho_json)
+    linhas_origem = df_mun.count()
     df_mun.coalesce(1).write.format("jdbc").option("url", url).option(
         "dbtable", "MUNICIPIOS_IBGE"
     ).option("driver", DRIVER_DERBY).option(
@@ -81,6 +83,9 @@ def demonstrar_jdbc_derby(
         .option("driver", DRIVER_DERBY)
         .load()
     )
+    total_gravado = df_simples.count()
+    verificar_contagem_linhas(linhas_origem, total_gravado, "ex03_jdbc_derby")
+
     particoes_simples = [
         (int(r["part"]), int(r["qtd"]))
         for r in df_simples.groupBy(F.spark_partition_id().alias("part"))
@@ -114,6 +119,9 @@ def demonstrar_jdbc_derby(
         .orderBy("part")
         .collect()
     ]
+    verificar_contagem_linhas(
+        linhas_origem, sum(q for _, q in particoes_paralelas), "ex03_jdbc_paralelo"
+    )
 
     df_filtro_sp = df_paralelo.filter(F.col("uf") == "SP").select("id_municipio", "nome")
     plano_sp = plano_fisico(df_filtro_sp)
@@ -133,10 +141,13 @@ def demonstrar_jdbc_derby(
     resumo_regioes = [
         (str(r["regiao"]), int(r["qtd_municipios"])) for r in df_query.collect()
     ]
+    verificar_contagem_linhas(
+        linhas_origem, sum(q for _, q in resumo_regioes), "ex03_jdbc_query"
+    )
 
     return {
         "url_jdbc": url,
-        "total_gravado": df_simples.count(),
+        "total_gravado": total_gravado,
         "particoes_simples": particoes_simples,
         "limites_id": (int(limites["min_id"]), int(limites["max_id"])),
         "particoes_paralelas": particoes_paralelas,
@@ -147,10 +158,15 @@ def demonstrar_jdbc_derby(
 
 
 def main() -> None:
-    spark = criar_sessao("cap11_ex03_jdbc", master="local[2]", particoes_shuffle=4)
+    spark = criar_sessao(
+        "cap11_ex03_jdbc", master="local[2]", particoes_shuffle=4, memoria_driver="512m"
+    )
     try:
         res = demonstrar_jdbc_derby(spark)
-        print(f"Tabela MUNICIPIOS_IBGE gravada em {res['url_jdbc']} | linhas={res['total_gravado']}")
+        print(
+            f"Tabela MUNICIPIOS_IBGE gravada e conferida em {res['url_jdbc']} | "
+            f"linhas={res['total_gravado']}"
+        )
         print(f"Leitura simples (sem partitionColumn): {res['particoes_simples']}")
         print(
             f"Leitura paralela (id_municipio de {res['limites_id'][0]} a {res['limites_id'][1]}, "

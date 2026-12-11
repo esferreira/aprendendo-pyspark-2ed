@@ -13,6 +13,10 @@ import pyspark.sql.functions as F
 from pyspark.sql.utils import AnalysisException
 
 from aprendendo_pyspark.diagnostico import plano_fisico
+from aprendendo_pyspark.escrita import (
+    gravar_parquet_verificado,
+    verificar_contagem_linhas,
+)
 from aprendendo_pyspark.sessao import criar_sessao
 from capitulos.cap11_formatos_e_fontes.exemplos.ex01_formatos_csv_json_parquet_orc import (
     carregar_cvm_ou_amostra,
@@ -25,7 +29,7 @@ PASTA_PARTICOES_PADRAO = Path("saidas/cap11/particoes")
 def demonstrar_modos_escrita(
     spark: SparkSession, pasta_base: Path | str = PASTA_MODOS_PADRAO
 ) -> dict[str, object]:
-    """Testa overwrite, ignore, append e o erro padrao errorifexists."""
+    """Testa overwrite, ignore, append e o erro padrao errorifexists com verificacao."""
     alvo = Path(pasta_base)
     if alvo.exists():
         shutil.rmtree(alvo)
@@ -36,17 +40,21 @@ def demonstrar_modos_escrita(
         ["id", "uf"],
     )
 
-    df_lote.write.mode("overwrite").parquet(str(alvo))
+    gravar_parquet_verificado(df_lote, alvo, 3, modo="overwrite", contexto="modos_overwrite_1")
     apos_overwrite = spark.read.parquet(str(alvo)).count()
+    verificar_contagem_linhas(3, apos_overwrite, "modos_overwrite_1")
 
     df_lote.write.mode("ignore").parquet(str(alvo))
     apos_ignore = spark.read.parquet(str(alvo)).count()
+    verificar_contagem_linhas(3, apos_ignore, "modos_ignore")
 
     df_lote.write.mode("append").parquet(str(alvo))
     apos_append = spark.read.parquet(str(alvo)).count()
+    verificar_contagem_linhas(6, apos_append, "modos_append")
 
-    df_lote.write.mode("overwrite").parquet(str(alvo))
+    gravar_parquet_verificado(df_lote, alvo, 3, modo="overwrite", contexto="modos_overwrite_2")
     apos_segundo_overwrite = spark.read.parquet(str(alvo)).count()
+    verificar_contagem_linhas(3, apos_segundo_overwrite, "modos_overwrite_2")
 
     erro_padrao = ""
     try:
@@ -68,7 +76,7 @@ def demonstrar_particionamento(
     caminho_csv: Path | str | None = None,
     pasta_base: Path | str = PASTA_PARTICOES_PADRAO,
 ) -> dict[str, object]:
-    """Compara partitionBy + repartition/coalesce/maxRecordsPerFile e prova PartitionFilters."""
+    """Compara partitionBy + repartition/coalesce/maxRecordsPerFile com verificacao."""
     raiz = Path(pasta_base)
     if raiz.exists():
         shutil.rmtree(raiz)
@@ -88,15 +96,28 @@ def demonstrar_particionamento(
     dest_coal1 = raiz / "coalesce1"
     dest_max = raiz / "max_records_15k"
 
-    df_recorte.repartition(4).write.mode("overwrite").partitionBy("DT_COMPTC").parquet(
-        str(dest_rep4)
+    gravar_parquet_verificado(
+        df_recorte.repartition(4),
+        dest_rep4,
+        total_recorte,
+        partition_by="DT_COMPTC",
+        contexto="ex02_repartition4",
     )
-    df_recorte.coalesce(1).write.mode("overwrite").partitionBy("DT_COMPTC").parquet(
-        str(dest_coal1)
+    gravar_parquet_verificado(
+        df_recorte.coalesce(1),
+        dest_coal1,
+        total_recorte,
+        partition_by="DT_COMPTC",
+        contexto="ex02_coalesce1",
     )
-    df_recorte.repartition(1, "DT_COMPTC").write.mode("overwrite").option(
-        "maxRecordsPerFile", 15_000
-    ).partitionBy("DT_COMPTC").parquet(str(dest_max))
+    gravar_parquet_verificado(
+        df_recorte.repartition(1, "DT_COMPTC"),
+        dest_max,
+        total_recorte,
+        partition_by="DT_COMPTC",
+        opcoes={"maxRecordsPerFile": 15_000},
+        contexto="ex02_max_records_15k",
+    )
 
     def _contar_layout(pasta: Path) -> dict[str, int]:
         pastas = [p for p in pasta.iterdir() if p.is_dir() and p.name.startswith("DT_COMPTC=")]
@@ -127,7 +148,9 @@ def demonstrar_particionamento(
 
 
 def main() -> None:
-    spark = criar_sessao("cap11_ex02_particoes", master="local[2]", particoes_shuffle=4)
+    spark = criar_sessao(
+        "cap11_ex02_particoes", master="local[2]", particoes_shuffle=4, memoria_driver="512m"
+    )
     try:
         modos = demonstrar_modos_escrita(spark)
         print("--- 4 modos de escrita ---")
@@ -135,13 +158,19 @@ def main() -> None:
             print(f"{chave}: {valor}")
 
         part = demonstrar_particionamento(spark)
-        print(f"\n--- partitionBy('DT_COMPTC') em {len(part['datas_usadas'])} datas ({part['total_recorte']} linhas) ---")
+        print(
+            f"\n--- partitionBy('DT_COMPTC') em {len(part['datas_usadas'])} datas "
+            f"({part['total_recorte']} linhas conferidas) ---"
+        )
         for nome, stats in part["layouts"].items():
             print(
                 f"{nome:<22} -> pastas={stats['pastas_particao']} | "
                 f"arquivos_parquet={stats['arquivos_parquet']}"
             )
-        print(f"\nLeitura filtrada para DT_COMPTC = {part['primeira_data']} ({part['linhas_primeira_data']} linhas):")
+        print(
+            f"\nLeitura filtrada para DT_COMPTC = {part['primeira_data']} "
+            f"({part['linhas_primeira_data']} linhas):"
+        )
         print(part["plano_partition_pruning"])
     finally:
         spark.stop()

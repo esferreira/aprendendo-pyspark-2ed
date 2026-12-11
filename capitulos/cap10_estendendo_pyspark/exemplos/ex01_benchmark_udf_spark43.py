@@ -1,6 +1,8 @@
 """Exemplo 1 do Cap. 10: benchmark justo entre expressao nativa, Arrow UDF, Pandas UDF e @udf."""
 
+import math
 from pathlib import Path
+import platform
 import statistics
 import time
 
@@ -24,23 +26,35 @@ ARQ_CVM_NOV = (
 )
 
 
+ESQUEMA_CVM = T.StructType(
+    [
+        T.StructField("TP_FUNDO_CLASSE", T.StringType(), True),
+        T.StructField("CNPJ_FUNDO_CLASSE", T.StringType(), True),
+        T.StructField("ID_SUBCLASSE", T.StringType(), True),
+        T.StructField("DT_COMPTC", T.DateType(), True),
+        T.StructField("VL_TOTAL", T.DoubleType(), True),
+        T.StructField("VL_QUOTA", T.DoubleType(), True),
+        T.StructField("VL_PATRIM_LIQ", T.DoubleType(), True),
+        T.StructField("CAPTC_DIA", T.DoubleType(), True),
+        T.StructField("RESG_DIA", T.DoubleType(), True),
+        T.StructField("NR_COTST", T.LongType(), True),
+    ]
+)
+
+
 def carregar_dados_benchmark(
     spark: SparkSession, caminho: Path | str | None = None
 ) -> DataFrame:
     """Carrega dados CVM em memoria ou gera amostra sintetizada se caminho nao informado e CSV ausente."""
     alvo = Path(caminho) if caminho is not None else ARQ_CVM_NOV
     if alvo.exists():
-        df = (
+        return (
             spark.read.option("header", True)
             .option("sep", ";")
+            .schema(ESQUEMA_CVM)
             .csv(str(alvo))
-            .select(
-                F.col("CAPTC_DIA").cast("double").alias("CAPTC_DIA"),
-                F.col("RESG_DIA").cast("double").alias("RESG_DIA"),
-                F.col("VL_PATRIM_LIQ").cast("double").alias("VL_PATRIM_LIQ"),
-            )
+            .select("CAPTC_DIA", "RESG_DIA", "VL_PATRIM_LIQ")
         )
-        return df
 
     # Fallback deterministico para ambientes de CI sem dados/abertos baixados
     return spark.range(0, 50_000).select(
@@ -100,17 +114,145 @@ def _operador_plano(plano: str) -> str:
     return "JVM Catalyst"
 
 
+def _duplicar_escalar(x):
+    return x * 2.0 if x is not None else None
+
+
+@F.arrow_udf(T.DoubleType())
+def _harmonico_arrow(pl: pa.Array) -> pa.Array:
+    base = pc.ln(pc.add(pc.abs(pl), 1.0))
+    acumulado = pc.multiply(base, 0.0)
+    for k in range(1, 15):
+        kf = float(k)
+        termo = pc.multiply(pc.sin(pc.multiply(base, kf)), pc.cos(pc.multiply(base, kf)))
+        acumulado = pc.add(acumulado, termo)
+    return acumulado
+
+
+@F.pandas_udf(T.DoubleType())
+def _harmonico_pandas(pl: pd.Series) -> pd.Series:
+    base = np.log1p(np.abs(pl.to_numpy(dtype="float64")))
+    acumulado = np.zeros_like(base)
+    for k in range(1, 15):
+        acumulado += np.sin(k * base) * np.cos(k * base)
+    return pd.Series(acumulado, dtype="float64")
+
+
+def _harmonico_escalar(x):
+    if x is None:
+        return None
+    base = math.log1p(abs(x))
+    acumulado = 0.0
+    for k in range(1, 15):
+        acumulado += math.sin(k * base) * math.cos(k * base)
+    return acumulado
+
+
+def medir_sonda_custo_fixo(
+    spark: SparkSession,
+    df_base: DataFrame | None = None,
+    rodadas: int = 5,
+) -> dict[str, object]:
+    """Compara expressao nativa vs @udf(useArrow=True) em 4 linhas e na base completa."""
+    dono_cache = df_base is None
+    if dono_cache:
+        df_grande = carregar_dados_benchmark(spark).select("VL_PATRIM_LIQ").repartition(4).cache()
+        n_grande = df_grande.count()
+    else:
+        df_grande = df_base
+        n_grande = df_grande.count()
+    df_pequena = df_grande.limit(4).repartition(4).cache()
+    n_pequena = df_pequena.count()
+
+    udf_duplicar = F.udf(_duplicar_escalar, T.DoubleType(), useArrow=True)
+    tempos: dict[str, list[float]] = {
+        "4_nativa": [],
+        "4_udf": [],
+        "grande_nativa": [],
+        "grande_udf": [],
+    }
+    casos = [
+        ("4_nativa", df_pequena, lambda d: d.select((F.col("VL_PATRIM_LIQ") * 2.0).alias("v"))),
+        ("4_udf", df_pequena, lambda d: d.select(udf_duplicar("VL_PATRIM_LIQ").alias("v"))),
+        ("grande_nativa", df_grande, lambda d: d.select((F.col("VL_PATRIM_LIQ") * 2.0).alias("v"))),
+        ("grande_udf", df_grande, lambda d: d.select(udf_duplicar("VL_PATRIM_LIQ").alias("v"))),
+    ]
+    try:
+        for _, df_alvo, fn in casos:
+            _ = fn(df_alvo).agg(F.sum("v")).collect()
+        for _ in range(rodadas):
+            for chave, df_alvo, fn in casos:
+                t0 = time.perf_counter()
+                _ = fn(df_alvo).agg(F.sum("v"), F.count("v")).collect()
+                tempos[chave].append(time.perf_counter() - t0)
+    finally:
+        df_pequena.unpersist()
+        if dono_cache:
+            df_grande.unpersist()
+
+    medianas = {k: statistics.median(v) for k, v in tempos.items()}
+    return {
+        "sistema": platform.system(),
+        "linhas_pequena": n_pequena,
+        "linhas_grande": n_grande,
+        "medianas_segundos": medianas,
+    }
+
+
+def medir_vetorizada_vs_escalar(
+    spark: SparkSession,
+    df_base: DataFrame | None = None,
+    rodadas: int = 5,
+) -> dict[str, object]:
+    """Compara calculo nao trivial (14 harmonicos trig) em @arrow_udf, @pandas_udf e @udf escalar."""
+    dono_cache = df_base is None
+    if dono_cache:
+        df_mem = carregar_dados_benchmark(spark).select("VL_PATRIM_LIQ").repartition(4).cache()
+    else:
+        df_mem = df_base
+    total_linhas = df_mem.count()
+    udf_escalar = F.udf(_harmonico_escalar, T.DoubleType(), useArrow=True)
+
+    variantes = [
+        ("arrow_udf_cpp", lambda d: d.select(_harmonico_arrow("VL_PATRIM_LIQ").alias("v"))),
+        ("pandas_udf_numpy", lambda d: d.select(_harmonico_pandas("VL_PATRIM_LIQ").alias("v"))),
+        ("udf_loop_escalar", lambda d: d.select(udf_escalar("VL_PATRIM_LIQ").alias("v"))),
+    ]
+    tempos: dict[str, list[float]] = {nome: [] for nome, _ in variantes}
+    somas: dict[str, float] = {}
+    try:
+        for nome, fn in variantes:
+            val = fn(df_mem).agg(F.sum("v")).collect()[0][0]
+            somas[nome] = round(float(val or 0.0), 2)
+        for _ in range(rodadas):
+            for nome, fn in variantes:
+                t0 = time.perf_counter()
+                _ = fn(df_mem).agg(F.sum("v"), F.count("v")).collect()
+                tempos[nome].append(time.perf_counter() - t0)
+    finally:
+        if dono_cache:
+            df_mem.unpersist()
+
+    medianas = {nome: statistics.median(v) for nome, v in tempos.items()}
+    return {
+        "total_linhas": total_linhas,
+        "medianas_segundos": medianas,
+        "somas_verificacao": somas,
+        "resultados_iguais": len(set(somas.values())) == 1,
+    }
+
+
 def executar_benchmark_extensoes(
     spark: SparkSession,
     df_base: DataFrame | None = None,
     rodadas: int = 5,
 ) -> dict[str, object]:
     """Executa 1 aquecimento + N rodadas alternadas e mede a mediana de 5 variantes."""
-    df_mem = (
-        (df_base if df_base is not None else carregar_dados_benchmark(spark))
-        .repartition(4)
-        .cache()
-    )
+    dono_cache = df_base is None
+    if dono_cache:
+        df_mem = carregar_dados_benchmark(spark).repartition(4).cache()
+    else:
+        df_mem = df_base
     total_linhas = df_mem.count()
 
     orig_arrow = spark.conf.get("spark.sql.execution.pythonUDF.arrow.enabled")
@@ -162,7 +304,8 @@ def executar_benchmark_extensoes(
                 tempos[nome].append(time.perf_counter() - t0)
     finally:
         spark.conf.set("spark.sql.execution.pythonUDF.arrow.enabled", orig_arrow)
-        df_mem.unpersist()
+        if dono_cache:
+            df_mem.unpersist()
 
     medianas = {nome: statistics.median(lista) for nome, lista in tempos.items()}
     base_nativa = medianas["nativa_catalyst"]
@@ -186,9 +329,21 @@ def executar_benchmark_extensoes(
 
 
 def main() -> None:
-    spark = criar_sessao("cap10_ex01_benchmark", master="local[*]")
+    spark = criar_sessao("cap10_ex01_benchmark", master="local[4]")
+    df_base = carregar_dados_benchmark(spark).repartition(4).cache()
     try:
-        res = executar_benchmark_extensoes(spark, rodadas=5)
+        _ = df_base.count()
+        print(f"=== Sonda 4 linhas vs base completa ({platform.system()}) ===")
+        sonda = medir_sonda_custo_fixo(spark, df_base=df_base, rodadas=5)
+        ms = sonda["medianas_segundos"]  # type: ignore[assignment]
+        print(f"4 linhas       -> nativa: {ms['4_nativa']:.3f}s | @udf (Arrow): {ms['4_udf']:.3f}s")
+        print(
+            f"{sonda['linhas_grande']:,} linhas -> nativa: {ms['grande_nativa']:.3f}s | "
+            f"@udf (Arrow): {ms['grande_udf']:.3f}s\n"
+        )
+
+        print(f"=== Benchmark 5 vias na base CVM ({platform.system()}) ===")
+        res = executar_benchmark_extensoes(spark, df_base=df_base, rodadas=5)
         print(
             f"Linhas processadas (inf_diario_fi_202611.csv): {res['total_linhas']:,} | "
             f"Rodadas alternadas: {res['rodadas']} (1 aquecimento)"
@@ -201,7 +356,15 @@ def main() -> None:
         operadores = res["operadores_plano"]  # type: ignore[assignment]
         for nome, med in medianas.items():
             print(f"{nome:<24} {operadores[nome]:<18} {med:>12.3f} {fatores[nome]:>17.2f}x")
+
+        print(f"\n=== Calculo nao trivial (14 harmonicos trig, {platform.system()}) ===")
+        vet = medir_vetorizada_vs_escalar(spark, df_base=df_base, rodadas=5)
+        vm = vet["medianas_segundos"]  # type: ignore[assignment]
+        print(f"Somas iguais? {vet['resultados_iguais']} | Somas: {vet['somas_verificacao']}")
+        for nome, med in vm.items():
+            print(f"  {nome:<20}: {med:.3f}s")
     finally:
+        df_base.unpersist()
         spark.stop()
 
 

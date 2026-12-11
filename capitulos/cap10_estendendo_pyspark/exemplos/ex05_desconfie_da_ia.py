@@ -104,13 +104,17 @@ def comparar_ia_udf_vs_nativo(
     med_ia = statistics.median(tempos_ia)
     med_nat = statistics.median(tempos_nat)
 
+    plano_ia = plano_fisico(build_ia(df_src), modo="simple")
+    operador_ia = "ArrowEvalPython" if "ArrowEvalPython" in plano_ia else "BatchEvalPython"
+
     return {
         "total_linhas": total,
         "resultados_iguais": iguais,
+        "operador_ia": operador_ia,
         "mediana_ia_udf": med_ia,
         "mediana_nativa": med_nat,
         "ganho_nativo": round(med_ia / med_nat, 2) if med_nat > 0 else 0.0,
-        "plano_ia": plano_fisico(build_ia(df_src), modo="simple"),
+        "plano_ia": plano_ia,
         "plano_nativo": plano_fisico(build_nativo(df_src), modo="simple"),
     }
 
@@ -119,7 +123,10 @@ def main() -> None:
     spark = criar_sessao("cap10_ex05_desconfie_ia", master="local[*]")
     try:
         res = comparar_ia_udf_vs_nativo(spark, rodadas=5)
-        print(f"Linhas CVM processadas: {res['total_linhas']:,} | Iguais: {res['resultados_iguais']}")
+        print(
+            f"Linhas CVM processadas: {res['total_linhas']:,} | Iguais: {res['resultados_iguais']} | "
+            f"Operador IA: {res['operador_ia']}"
+        )
         print(f"Mediana IA (@udf):   {res['mediana_ia_udf']:.3f}s")
         print(f"Mediana Nativa:      {res['mediana_nativa']:.3f}s ({res['ganho_nativo']}x mais rapida)")
         print("\nPlano IA (@udf):")

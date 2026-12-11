@@ -40,17 +40,26 @@ class DataSourceComSchemaQuebrado(DataSource):
 
 
 def demonstrar_falhas_extensao(spark: SparkSession) -> dict[str, object]:
-    """Mostra bloqueio de pushdown com @udf e DATA_SOURCE_RETURN_SCHEMA_MISMATCH."""
+    """Mostra 3 planos CSV (@udf vs funcao nativa vs igualdade simples) e erro de Data Source."""
     with tempfile.TemporaryDirectory() as tmpdir:
         arq_csv = Path(tmpdir) / "amostra.csv"
         arq_csv.write_text("id,uf,valor\n1,sp,100.0\n2,rj,200.0\n", encoding="utf-8")
 
         df = spark.read.option("header", True).option("inferSchema", True).csv(str(arq_csv))
         df_com_udf = df.filter(_udf_normalizar_uf(F.col("uf")) == "SP")
-        df_nativo = df.filter(F.upper(F.trim(F.col("uf"))) == "SP")
+        udf_arrow_explicito = F.udf(
+            lambda uf: uf.strip().upper() if uf is not None else None,
+            T.StringType(),
+            useArrow=True,
+        )
+        df_udf_use_arrow = df.filter(udf_arrow_explicito(F.col("uf")) == "SP")
+        df_nativo_funcao = df.filter(F.upper(F.trim(F.col("uf"))) == "SP")
+        df_nativo_igualdade = df.filter(F.col("uf") == "sp")
 
         plano_udf = plano_fisico(df_com_udf, modo="simple")
-        plano_nativo = plano_fisico(df_nativo, modo="simple")
+        plano_udf_use_arrow = plano_fisico(df_udf_use_arrow, modo="simple")
+        plano_nativo_funcao = plano_fisico(df_nativo_funcao, modo="simple")
+        plano_nativo_igualdade = plano_fisico(df_nativo_igualdade, modo="simple")
 
     spark.dataSource.register(DataSourceComSchemaQuebrado)
     erro_datasource = ""
@@ -65,9 +74,12 @@ def demonstrar_falhas_extensao(spark: SparkSession) -> dict[str, object]:
 
     return {
         "plano_udf": plano_udf,
-        "plano_nativo": plano_nativo,
+        "plano_udf_use_arrow": plano_udf_use_arrow,
+        "plano_nativo": plano_nativo_funcao,
+        "plano_nativo_igualdade": plano_nativo_igualdade,
         "tem_eval_python_na_udf": ("EvalPython" in plano_udf),
-        "tem_eval_python_no_nativo": ("EvalPython" in plano_nativo),
+        "tem_arrow_eval_com_use_arrow": ("ArrowEvalPython" in plano_udf_use_arrow),
+        "tem_eval_python_no_nativo": ("EvalPython" in plano_nativo_funcao),
         "erro_datasource": erro_datasource,
     }
 
@@ -76,11 +88,15 @@ def main() -> None:
     spark = criar_sessao("cap10_ex04_quebre_extensoes")
     try:
         res = demonstrar_falhas_extensao(spark)
-        print("1) Plano COM @udf (observe ArrowEvalPython / BatchEvalPython antes do filtro):")
+        print("1) Plano COM @udf em nivel de modulo (criada sem sessao -> BatchEvalPython; DataFilters=[]):")
         print(res["plano_udf"])
-        print("\n2) Plano NATIVO (sem worker Python; filtro direto sobre Scan):")
+        print("\n2) Plano NATIVO com upper(trim(uf)) (sem Python worker; DataFilters sim, PushedFilters=[]):")
         print(res["plano_nativo"])
-        print("\n3) Erro ao violar schema() no Python Data Source:")
+        print("\n3) Plano NATIVO com igualdade simples uf = 'sp' (PushedFilters=[IsNotNull(uf), EqualTo(uf,sp)]):")
+        print(res["plano_nativo_igualdade"])
+        print("\n4) Plano com useArrow=True explicito (ArrowEvalPython independente da ordem):")
+        print(res["plano_udf_use_arrow"])
+        print("\n5) Erro ao violar schema() no Python Data Source:")
         print(" ", res["erro_datasource"])
     finally:
         spark.stop()

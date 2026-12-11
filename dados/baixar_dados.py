@@ -34,6 +34,7 @@ class ArquivoDataset:
     sha256_esperado: str | None = None
     extrair_zip: bool = True
     subpasta: str = "cvm_fundos"
+    falhar_se_divergir: bool = True
 
 
 CONJUNTOS: list[ArquivoDataset] = [
@@ -76,9 +77,10 @@ CONJUNTOS: list[ArquivoDataset] = [
         nome="municipios.json",
         url="https://servicodados.ibge.gov.br/api/v1/localidades/municipios",
         tamanho_esperado=None,
-        sha256_esperado=None,
+        sha256_esperado="cf005d0277172793bc3c3409a926aeae307dff6a3468d75c7edf8ffb7b49cf7a",
         extrair_zip=False,
         subpasta="ibge_localidades",
+        falhar_se_divergir=False,
     ),
 ]
 
@@ -95,19 +97,23 @@ def baixar_arquivo(item: ArquivoDataset, destino_dir: Path) -> Path:
     destino_dir.mkdir(parents=True, exist_ok=True)
     destino = destino_dir / item.nome
 
-    cache_valido = destino.exists() and (
-        (item.sha256_esperado is not None and calcular_sha256(destino) == item.sha256_esperado)
-        or (item.sha256_esperado is None and destino.stat().st_size > 0)
-    )
-    if cache_valido:
-        print(f"[OK cache] {item.nome} ({destino.stat().st_size:,} bytes)")
-        if item.extrair_zip and destino.suffix.lower() == ".zip":
-            with zipfile.ZipFile(destino, "r") as zf:
-                for membro in zf.namelist():
-                    if not (destino_dir / membro).exists():
-                        zf.extract(membro, destino_dir)
-                        print(f"  -> extraido: {membro}")
-        return destino
+    if destino.exists() and destino.stat().st_size > 0:
+        digest_local = calcular_sha256(destino)
+        if item.sha256_esperado is None or digest_local == item.sha256_esperado:
+            print(f"[OK cache] {item.nome} ({destino.stat().st_size:,} bytes)")
+            if item.extrair_zip and destino.suffix.lower() == ".zip":
+                with zipfile.ZipFile(destino, "r") as zf:
+                    for membro in zf.namelist():
+                        if not (destino_dir / membro).exists():
+                            zf.extract(membro, destino_dir)
+                            print(f"  -> extraido: {membro}")
+            return destino
+        if not item.falhar_se_divergir:
+            print(
+                f"[AVISO cache] {item.nome}: o IBGE atualizou a base em relacao ao checksum "
+                f"de referencia; seus totais podem diferir ligeiramente dos impressos no livro."
+            )
+            return destino
 
     print(f"[Baixando] {item.url}")
     req = urllib.request.Request(item.url, headers={"User-Agent": "aprendendo-pyspark-2ed/1.0"})
@@ -128,8 +134,13 @@ def baixar_arquivo(item: ArquivoDataset, destino_dir: Path) -> Path:
             f"Tamanho inesperado para {item.nome}: {tamanho} != {item.tamanho_esperado}"
         )
     if item.sha256_esperado is not None and digest != item.sha256_esperado:
-        raise RuntimeError(
-            f"Checksum SHA-256 invalido para {item.nome}: {digest} != {item.sha256_esperado}"
+        if item.falhar_se_divergir:
+            raise RuntimeError(
+                f"Checksum SHA-256 invalido para {item.nome}: {digest} != {item.sha256_esperado}"
+            )
+        print(
+            f"  [AVISO] A API do IBGE atualizou {item.nome} (sha256={digest}); "
+            "os totais podem diferir ligeiramente dos impressos no livro."
         )
 
     print(f"  -> salvo ({tamanho:,} bytes) | sha256={digest}")

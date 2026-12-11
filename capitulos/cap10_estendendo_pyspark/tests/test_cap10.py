@@ -58,8 +58,22 @@ def test_cap10_exemplos(spark, tmp_path: Path) -> None:
 
     res4 = ex04_quebre_udf_e_datasource.demonstrar_falhas_extensao(spark)
     assert res4["tem_eval_python_na_udf"] is True
+    assert res4["tem_arrow_eval_com_use_arrow"] is True
     assert res4["tem_eval_python_no_nativo"] is False
+    assert "PushedFilters: []" in res4["plano_nativo"]
+    assert "EqualTo(uf,sp)" in res4["plano_nativo_igualdade"]
     assert "DATA_SOURCE_RETURN_SCHEMA_MISMATCH" in res4["erro_datasource"]
+
+    sonda = ex01_benchmark_udf_spark43.medir_sonda_custo_fixo(
+        spark, df_base=df_amostra_bench, rodadas=1
+    )
+    assert sonda["linhas_pequena"] == 4
+    assert sonda["linhas_grande"] == 5_000
+
+    vet = ex01_benchmark_udf_spark43.medir_vetorizada_vs_escalar(
+        spark, df_base=df_amostra_bench, rodadas=1
+    )
+    assert vet["resultados_iguais"] is True
 
     df_ia_base = spark.range(0, 2_000).selectExpr(
         "'00.017.024/0001-53' AS cnpj",

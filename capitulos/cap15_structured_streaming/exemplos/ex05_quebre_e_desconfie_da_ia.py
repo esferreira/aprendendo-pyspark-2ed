@@ -51,52 +51,19 @@ def _escrever_lote_sintetico(
     return destino
 
 
-def executar_quebras_e_ia(
+def _medir_cenario_incremental(
     spark: SparkSession,
-    pasta_base: Path,
-    arquivos_iniciais: int = 24,
-    linhas_por_arquivo: int = 75_000,
-    rodadas: int = 3,
+    pasta_cenario: Path,
+    arquivos_iniciais: int,
+    linhas_por_arquivo: int,
+    rodadas: int,
 ) -> dict[str, object]:
-    """Valida 2 erros comuns de streaming e compara IA (full batch overwrite) vs availableNow."""
-    preparar_diretorio_limpo(pasta_base)
-
-    # 1. QUEBRE DE PROPOSITO
-    ent_q = pasta_base / "entrada_quebra"
-    escrever_lote_json(
-        ent_q,
-        "q_01.json",
-        [{"id_pedido": "Q-1", "cliente": "Ana", "categoria": "Livros", "valor": 40.0, "event_time": "2026-11-10T10:00:00Z"}],
-    )
-
-    erro_sem_schema = ""
-    try:
-        spark.readStream.json(str(ent_q))
-    except Exception as exc:
-        erro_sem_schema = f"{type(exc).__name__}: {str(exc).splitlines()[0]}"
-
-    erro_append_sem_wm = ""
-    try:
-        (
-            spark.readStream.schema(SCHEMA_PEDIDOS)
-            .json(str(ent_q))
-            .groupBy("categoria")
-            .count()
-            .writeStream.outputMode("append")
-            .option("checkpointLocation", str(pasta_base / "ckpt_q"))
-            .format("noop")
-            .trigger(availableNow=True)
-            .start()
-            .awaitTermination()
-        )
-    except Exception as exc:
-        erro_append_sem_wm = f"{type(exc).__name__}: {str(exc).splitlines()[0]}"
-
-    # 2. DESCONFIE DA IA: historico acumulado + novo lote horario em cada rodada
-    ent_stream = pasta_base / "entrada_bench"
-    out_ia = pasta_base / "out_ia"
-    out_aud = pasta_base / "out_aud"
-    ckpt_aud = pasta_base / "ckpt_aud"
+    """Compara Full Batch Overwrite vs. availableNow=True sobre o historico configurado."""
+    preparar_diretorio_limpo(pasta_cenario)
+    ent_stream = pasta_cenario / "entrada_bench"
+    out_ia = pasta_cenario / "out_ia"
+    out_aud = pasta_cenario / "out_aud"
+    ckpt_aud = pasta_cenario / "ckpt_aud"
 
     for idx in range(arquivos_iniciais):
         _escrever_lote_sintetico(ent_stream, f"hora_{idx:02d}.json", f"H-{idx:02d}", idx, linhas_por_arquivo)
@@ -174,8 +141,6 @@ def executar_quebras_e_ia(
     med_aud = round(statistics.median(tempos_aud), 3)
     arquivos_finais = arquivos_iniciais + rodadas
     return {
-        "erro_sem_schema": erro_sem_schema,
-        "erro_append_sem_wm": erro_append_sem_wm,
         "arquivos_finais": int(arquivos_finais),
         "linhas_lidas_ia": int(linhas_ia),
         "linhas_lidas_available_now": int(linhas_aud_lote),
@@ -191,26 +156,114 @@ def executar_quebras_e_ia(
     }
 
 
+def executar_quebras_e_ia(
+    spark: SparkSession,
+    pasta_base: Path,
+    arquivos_iniciais: int = 24,
+    linhas_por_arquivo: int = 75_000,
+    rodadas: int = 3,
+    rodar_cenario_pequeno: bool = True,
+) -> dict[str, object]:
+    """Valida 2 erros comuns de streaming e mede volume pequeno vs. historico acumulado."""
+    preparar_diretorio_limpo(pasta_base)
+
+    # 1. QUEBRE DE PROPOSITO
+    ent_q = pasta_base / "entrada_quebra"
+    escrever_lote_json(
+        ent_q,
+        "q_01.json",
+        [{"id_pedido": "Q-1", "cliente": "Ana", "categoria": "Livros", "valor": 40.0, "event_time": "2026-11-10T10:00:00Z"}],
+    )
+
+    erro_sem_schema = ""
+    try:
+        spark.readStream.json(str(ent_q))
+    except Exception as exc:
+        erro_sem_schema = f"{type(exc).__name__}: {str(exc).splitlines()[0]}"
+
+    erro_append_sem_wm = ""
+    try:
+        (
+            spark.readStream.schema(SCHEMA_PEDIDOS)
+            .json(str(ent_q))
+            .groupBy("categoria")
+            .count()
+            .writeStream.outputMode("append")
+            .option("checkpointLocation", str(pasta_base / "ckpt_q"))
+            .format("noop")
+            .trigger(availableNow=True)
+            .start()
+            .awaitTermination()
+        )
+    except Exception as exc:
+        erro_append_sem_wm = f"{type(exc).__name__}: {str(exc).splitlines()[0]}"
+
+    cenario_pequeno: dict[str, object] | None = None
+    if rodar_cenario_pequeno:
+        cenario_pequeno = _medir_cenario_incremental(
+            spark,
+            pasta_base / "cenario_pequeno",
+            arquivos_iniciais=40,
+            linhas_por_arquivo=3_000,
+            rodadas=rodadas,
+        )
+
+    cenario_grande = _medir_cenario_incremental(
+        spark,
+        pasta_base / "cenario_grande",
+        arquivos_iniciais=arquivos_iniciais,
+        linhas_por_arquivo=linhas_por_arquivo,
+        rodadas=rodadas,
+    )
+
+    return {
+        "erro_sem_schema": erro_sem_schema,
+        "erro_append_sem_wm": erro_append_sem_wm,
+        "cenario_pequeno": cenario_pequeno,
+        **cenario_grande,
+    }
+
+
+def _imprimir_cenario(titulo: str, cen: dict[str, object]) -> None:
+    print(titulo)
+    print(
+        f"   IA (Batch full overwrite)     : lidas={cen['linhas_lidas_ia']} | "
+        f"destino={cen['total_final_ia']} | tempos={cen['tempos_ia']} -> mediana {cen['mediana_ia_s']:.3f} s"
+    )
+    print(
+        f"   Auditada (availableNow=True)  : lidas={cen['linhas_lidas_available_now']} | "
+        f"destino={cen['total_final_available_now']} | ativa={cen['ativa_apos_available_now']} | "
+        f"tempos={cen['tempos_available_now']} -> mediana {cen['mediana_available_now_s']:.3f} s"
+    )
+    med_ia = float(cen["mediana_ia_s"])
+    med_aud = float(cen["mediana_available_now_s"])
+    if med_ia < med_aud:
+        vencedor = f"lote completo {round(med_aud / max(med_ia, 0.001), 2)}x mais rapido (custo fixo do checkpoint domina)"
+    else:
+        vencedor = f"availableNow {cen['ganho_x']}x mais rapido"
+    print(f"   Reducao leitura={cen['reducao_leitura_x']}x | Vencedor: {vencedor}")
+
+
 def main() -> None:
     pasta = RAIZ_REPO / "saidas" / "cap15" / "ex05"
     spark = criar_sessao("cap15_ex05_quebre_ia", master="local[2]", particoes_shuffle=2)
     try:
-        res = executar_quebras_e_ia(spark, pasta, rodadas=3)
-        n_arq = res["arquivos_finais"]
+        res = executar_quebras_e_ia(spark, pasta, rodadas=3, rodar_cenario_pequeno=True)
         print("1) Quebre de proposito:")
         print(f"   Sem schema  -> {res['erro_sem_schema']}")
         print(f"   Append s/WM -> {res['erro_append_sem_wm']}")
-        print(f"2) Desconfie da IA (Full Batch Overwrite {n_arq}/{n_arq} vs. availableNow incremental 1/{n_arq}):")
-        print(
-            f"   IA (Batch full overwrite)     : lidas={res['linhas_lidas_ia']} | "
-            f"destino={res['total_final_ia']} | tempos={res['tempos_ia']} -> mediana {res['mediana_ia_s']:.3f} s"
+        peq = res["cenario_pequeno"]
+        if isinstance(peq, dict):
+            n_p = peq["arquivos_finais"]
+            _imprimir_cenario(
+                f"2A) Cenario volume pequeno (Full Batch {n_p}/{n_p} vs. availableNow incremental 1/{n_p}):",
+                peq,
+            )
+        n_g = res["arquivos_finais"]
+        _imprimir_cenario(
+            f"2B) Desconfie da IA — historico acumulado (Full Batch {n_g}/{n_g} vs. availableNow incremental 1/{n_g}):",
+            res,
         )
-        print(
-            f"   Auditada (availableNow=True)  : lidas={res['linhas_lidas_available_now']} | "
-            f"destino={res['total_final_available_now']} | ativa={res['ativa_apos_available_now']} | "
-            f"tempos={res['tempos_available_now']} -> mediana {res['mediana_available_now_s']:.3f} s"
-        )
-        print(f"   Reducao leitura={res['reducao_leitura_x']}x | Ganho tempo={res['ganho_x']}x")
     finally:
         spark.stop()
 

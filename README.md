@@ -92,4 +92,5 @@ docker run --rm -v "${PWD}:/app" -w /app aprendendo-pyspark-2ed-delta pytest cap
 | Cap. 13 — Lendo o plano de execução | `capitulos/cap13_lendo_o_plano/` | Completo (`ex02` via Docker) |
 | Cap. 14 — Os vilões da performance | `capitulos/cap14_viloes_performance/` | Completo (Windows e Docker) |
 | Cap. 15 — Structured Streaming e dados em movimento | `capitulos/cap15_structured_streaming/` | Completo (via Docker; Windows sem `HADOOP_HOME` pula streaming em disco) |
+| Cap. 16 — PySpark no Databricks | `capitulos/cap16_pyspark_no_databricks/` | Completo (`ex03` via Docker; demais 5 testes no Windows e Docker) |
 | Demais capítulos e projeto final | Lote 4 | Planejados conforme `SUMARIO.md` |

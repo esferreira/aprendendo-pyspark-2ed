@@ -75,6 +75,7 @@ def test_cap15_ex03_ex05(spark, tmp_path: Path) -> None:
         arquivos_iniciais=4,
         linhas_por_arquivo=200,
         rodadas=2,
+        rodar_cenario_pequeno=False,
     )
     assert r5["erro_sem_schema"] != ""
     assert r5["erro_append_sem_wm"] != ""

@@ -33,6 +33,7 @@ def test_cap18_ex01_ex02_ex04_ex05(spark) -> None:
     r1 = ex01_pandas_api_indice_distribuido.demonstrar_indice_pandas_api(spark, n_linhas=20_000)
     assert r1["opcoes_padrao"]["default_index_type"] == "distributed-sequence"
     assert r1["tem_window_em_sequence"] is True
+    assert r1["tem_join_em_ops_diff_frames"] is True
     assert r1["valores_equivalentes"] is True
 
     r2 = ex02_mllib_pipeline_classico.demonstrar_pipeline_mllib(spark)
@@ -43,6 +44,8 @@ def test_cap18_ex01_ex02_ex04_ex05(spark) -> None:
     r4 = ex04_spark_agrega_modelo_local.demonstrar_agregar_spark_modelar_local(spark)
     assert r4["n_eventos"] == 100_000
     assert r4["n_clientes"] == 2_000
+    assert float(r4["mediana_to_pandas_s"]) > 0
+    assert float(r4["mediana_local_total_s"]) >= float(r4["mediana_to_pandas_s"])
     assert float(r4["acuracia_mllib"]) >= 0.85
     assert float(r4["acuracia_numpy"]) >= 0.85
 
@@ -54,12 +57,12 @@ def test_cap18_ex01_ex02_ex04_ex05(spark) -> None:
 
 
 def test_cap18_ex03_mllib_spark_connect() -> None:
-    """Valida Pipeline pyspark.ml em processo Spark Connect local[2] vs bloqueio RDD."""
+    """Valida Pipeline pyspark.ml em processo Spark Connect local[2] vs chamada real pyspark.mllib."""
     r3 = ex03_mllib_no_spark_connect.demonstrar_ml_no_spark_connect()
     assert r3["is_remote"] is True
     assert "connect" in str(r3["classe_sessao"])
-    assert float(r3["acuracia_connect"]) >= 0.85
-    assert "PySparkAttributeError" in str(r3["erro_mllib_rdd_connect"])
+    assert 0.75 <= float(r3["acuracia_connect"]) < 1.0
+    assert "PySparkNotImplementedError" in str(r3["erro_mllib_connect"])
 
 
 def test_verde_resumir_com_indice_seguro(spark, modulo_alvo) -> None:

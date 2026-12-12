@@ -46,6 +46,17 @@ def demonstrar_indice_pandas_api(spark: SparkSession, n_linhas: int = 100_000) -
             "SinglePartition" in plano_sequence or "WindowGroupLimit" in plano_sequence or "Window [" in plano_sequence
         )
 
+        # Inspeciona o plano fisico de ops_on_diff_frames=True somando series de dois DataFrames
+        df_a = spark.range(0, 1_000, 1, numPartitions=4).selectExpr("id", "cast(id * 2 as double) as x")
+        df_b = spark.range(0, 1_000, 1, numPartitions=4).selectExpr("id", "cast(id + 5 as double) as y")
+        with ps.option_context("compute.ops_on_diff_frames", True, "compute.default_index_type", "distributed-sequence"):
+            s_diff = df_a.pandas_api()["x"] - df_b.pandas_api()["y"]
+            buf_join = io.StringIO()
+            with redirect_stdout(buf_join):
+                s_diff.to_frame("diff").to_spark().explain("formatted")
+            plano_join = buf_join.getvalue()
+        tem_join_ops_diff = "Join" in plano_join
+
         def _rodar_pyspark_puro() -> dict[str, float]:
             linhas = (
                 df_spark.groupBy("segmento")
@@ -95,7 +106,9 @@ def demonstrar_indice_pandas_api(spark: SparkSession, n_linhas: int = 100_000) -
         "opcoes_padrao": opcoes_padrao,
         "n_linhas": n_linhas,
         "tem_window_em_sequence": tem_window_sem_particao,
-        "trecho_plano_sequence": "\n".join(plano_sequence.splitlines()[:14]),
+        "trecho_plano_sequence": "\n".join(plano_sequence.splitlines()[:10]),
+        "tem_join_em_ops_diff_frames": tem_join_ops_diff,
+        "trecho_plano_join": "\n".join(plano_join.splitlines()[:17]),
         "medianas_s": medianas,
         "medias_segmento": medias_ref,
         "valores_equivalentes": valores_equivalentes,
@@ -110,6 +123,9 @@ def main() -> None:
         for k, v in res["opcoes_padrao"].items():
             print(f"  {k}: {v}")
         print(f"Plano 'sequence' contem Window distribuida global? {res['tem_window_em_sequence']}")
+        print(res["trecho_plano_sequence"])
+        print(f"Plano 'ops_on_diff_frames=True' contem Join por indice? {res['tem_join_em_ops_diff_frames']}")
+        print(res["trecho_plano_join"])
         print("Medianas medidas (100.000 linhas, 4 particoes, warm-up + 3 rodadas alternadas):")
         for k, seg in res["medianas_s"].items():
             print(f"  {k:24s}: {seg:.4f} s")

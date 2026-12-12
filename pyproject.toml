@@ -36,5 +36,5 @@ packages = ["src/aprendendo_pyspark"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
-testpaths = ["capitulos"]
+testpaths = ["capitulos", "apendices"]
 addopts = "-q"

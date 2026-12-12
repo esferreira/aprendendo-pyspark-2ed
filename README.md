@@ -86,8 +86,8 @@ docker run --rm -v "${PWD}:/app" -w /app aprendendo-pyspark-2ed-delta pytest cap
 | Cap. 7 — Junções (*joins*) sem medo | `capitulos/cap07_juncoes_sem_medo/` | Completo |
 | Cap. 8 — SQL e DataFrame: duas línguas, um motor | `capitulos/cap08_sql_e_dataframe/` | Completo |
 | Cap. 9 — Dados bagunçados e semiestruturados | `capitulos/cap09_dados_semiestruturados/` | Completo |
-| Cap. 10 — Estendendo o PySpark | `capitulos/cap10_estendendo_pyspark/` | Completo |
-| Cap. 11 — Formatos e fontes de dados | `capitulos/cap11_formatos_e_fontes/` | Completo |
+| Cap. 10 — Quando as funções nativas não atendem: estendendo o PySpark | `capitulos/cap10_estendendo_pyspark/` | Completo |
+| Cap. 11 — Gravando e lendo em escala: formatos, partições, JDBC e *small files* | `capitulos/cap11_formatos_e_fontes/` | Completo |
 | Cap. 12 — Delta Lake: a tabela que lembra | `capitulos/cap12_delta_lake/` | Completo (`Dockerfile.delta`) |
 | Cap. 13 — Lendo o plano de execução | `capitulos/cap13_lendo_o_plano/` | Completo (`ex02` via Docker) |
 | Cap. 14 — Os vilões da performance | `capitulos/cap14_viloes_performance/` | Completo (Windows e Docker) |
@@ -97,4 +97,16 @@ docker run --rm -v "${PWD}:/app" -w /app aprendendo-pyspark-2ed-delta pytest cap
 | Cap. 18 — Panorama: pandas API on Spark e MLlib | `capitulos/cap18_pandas_api_e_mllib/` | Completo (Windows e Docker) |
 | Cap. 19 — Projeto integrador: arquitetura medalhão ponta a ponta | `capitulos/cap19_projeto_medalhao/` | Completo (`ex04` em disco via Docker; demais 4 testes no Windows e Docker) |
 | Cap. 20 — O teste técnico e o próximo passo | `capitulos/cap20_teste_tecnico_e_proximo_passo/` | Completo (Windows e Docker) |
-| Demais capítulos e projeto final | Lote 4 | Planejados conforme `SUMARIO.md` |
+
+---
+
+## 4. Onde estão os apêndices e o prefácio
+
+O texto completo do **Prefácio** e dos **Apêndices A–F** acompanha o manuscrito do livro (este repositório reúne os códigos executáveis, dados, exercícios e testes).
+
+Para reproduzir localmente os exemplos extras de mensagens de erro do **Apêndice C**, execute:
+
+```powershell
+uv run python apendices/apendice_c_erros.py
+uv run pytest apendices/tests/test_apendice_c.py -v
+```

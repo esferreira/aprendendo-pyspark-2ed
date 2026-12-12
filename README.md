@@ -1,6 +1,6 @@
 # Repositório Oficial — *Aprendendo PySpark (2ª Edição)*
 
-Código executável, dados sintéticos, roteiros de dados abertos, exercícios e testes automatizados do livro **Aprendendo PySpark — 2ª Edição** (versão-alvo: **Apache Spark 4.3.0** com Python **3.12**).
+Código executável, dados sintéticos, roteiros de dados abertos, exercícios e testes automatizados do livro **Aprendendo PySpark — 2ª Edição** (versão-alvo: **Apache Spark 4.3.0** com Python **3.12**, licença MIT para o código em `https://github.com/esferreira/aprendendo-pyspark-2ed`).
 
 > **Regra desta edição:** todo código apresentado no livro existe neste repositório e é validado em execução real.
 

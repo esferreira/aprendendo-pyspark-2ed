@@ -26,3 +26,6 @@ notebooks/
 Thumbs.db
 .vscode/
 .idea/
+
+# Saidas geradas localmente pelos scripts e notebooks do livro
+saidas/

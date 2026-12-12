@@ -94,4 +94,5 @@ docker run --rm -v "${PWD}:/app" -w /app aprendendo-pyspark-2ed-delta pytest cap
 | Cap. 15 — Structured Streaming e dados em movimento | `capitulos/cap15_structured_streaming/` | Completo (via Docker; Windows sem `HADOOP_HOME` pula streaming em disco) |
 | Cap. 16 — PySpark no Databricks | `capitulos/cap16_pyspark_no_databricks/` | Completo (`ex03` via Docker; demais 5 testes no Windows e Docker) |
 | Cap. 17 — Código de produção, testes e visualizações rápidas | `capitulos/cap17_producao_testes_e_plot/` | Completo (Windows e Docker) |
+| Cap. 18 — Panorama: pandas API on Spark e MLlib | `capitulos/cap18_pandas_api_e_mllib/` | Completo (Windows e Docker) |
 | Demais capítulos e projeto final | Lote 4 | Planejados conforme `SUMARIO.md` |

@@ -55,13 +55,17 @@ def test_cap17_ex01_ex02_ex04_ex05(spark) -> None:
 
 
 def test_cap17_ex03_dataframe_plot(spark, tmp_path: Path) -> None:
-    """Valida geracao real de figuras Plotly via df.plot.bar e df.plot.hist."""
+    """Valida geracao real de figuras Plotly e corte silencioso por max_rows em df.plot.bar."""
     r3 = ex03_visualizacao_rapida_dataframe_plot.demonstrar_dataframe_plot(spark, tmp_path / "plot")
     assert r3["categorias_bar"] == ["Eletronicos", "Livros", "Moveis"]
     assert r3["receitas_bar"] == [454.5, 180.0, 1125.0]
     assert r3["traces_hist"] >= 1
     assert r3["html_salvo"] is True
     assert int(r3["html_bytes"]) > 500
+    assert r3["truncado_sem_ordenar"] is True
+    assert len(r3["categorias_truncadas"]) == 3
+    assert r3["categorias_top3_ordenado"] == ["Cat_06", "Cat_05", "Cat_04"]
+    assert r3["receitas_top3_ordenado"] == [1200.0, 800.0, 400.0]
 
 
 def test_verde_filtrar_e_padronizar_pedidos(spark, modulo_alvo) -> None:

@@ -76,7 +76,7 @@ def main() -> None:
         print("Logs estruturados emitidos (JSON):")
         for linha in res["log_bruto"]:
             print(f"  {linha}")
-        print(f"Verificacao do CI (.github/workflows/ci.yml): {res['passos_ci']}")
+        print(f"Passos declarados no CI (.github/workflows/ci.yml): {res['passos_ci']}")
     finally:
         spark.stop()
 

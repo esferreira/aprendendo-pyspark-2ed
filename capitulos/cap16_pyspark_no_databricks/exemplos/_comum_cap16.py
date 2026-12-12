@@ -29,16 +29,14 @@ _CARACTERES_PROIBIDOS_UC = re.compile(r"[\s./\x00-\x1f\x7f]")
 
 
 def validar_identificador_uc(nome: str) -> str:
-    """Valida regras oficiais de nomes do Unity Catalog (minusculas, <=255, sem espacos/./barra)."""
+    """Valida regras de nomes do Unity Catalog (<=255, sem espacos/./barra) e normaliza para minusculas."""
     if not nome or len(nome) > 255:
         raise ValueError(f"Identificador Unity Catalog invalido (tamanho {len(nome)}): {nome!r}")
-    if nome != nome.lower():
-        raise ValueError(f"Unity Catalog exige letras minusculas (recebido {nome!r}).")
     if _CARACTERES_PROIBIDOS_UC.search(nome):
         raise ValueError(
             f"Unity Catalog proibe espacos, pontos, barras ou controle em {nome!r}."
         )
-    return nome
+    return nome.lower()
 
 
 @dataclass(frozen=True)

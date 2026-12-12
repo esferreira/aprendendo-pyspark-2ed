@@ -61,7 +61,8 @@ def executar_quebras_e_ia(spark: SparkSession) -> dict[str, object]:
     except Exception as exc:
         erro_dbutils = f"{type(exc).__name__}: {exc}"
 
-    # 1B) Quebre: identificador invalido no Unity Catalog (maiuscula, ponto e espaco)
+    # 1B) Quebre: maiuscula e normalizada para minusculas no UC; ponto/espaco/barra levantam erro
+    uc_normalizado = validar_identificador_uc("Vendas_Brutas_2026")
     erro_uc = ""
     try:
         validar_identificador_uc("Vendas.Brutas 2026")
@@ -95,6 +96,7 @@ def executar_quebras_e_ia(spark: SparkSession) -> dict[str, object]:
 
     return {
         "erro_dbutils": erro_dbutils,
+        "uc_normalizado": uc_normalizado,
         "erro_uc": erro_uc,
         "erro_rdd_connect": erro_rdd_connect,
         "achados_ia": achados_ia,
@@ -110,6 +112,7 @@ def main() -> None:
         res = executar_quebras_e_ia(spark)
         print("1) Quebre de proposito:")
         print(f"   dbutils local       -> {res['erro_dbutils']}")
+        print(f"   Normalizacao UC     -> 'Vendas_Brutas_2026' -> {res['uc_normalizado']!r}")
         print(f"   Nome UC invalido    -> {res['erro_uc']}")
         print(f"   .rdd no Connect     -> {res['erro_rdd_connect']}")
         print("2) Desconfie da IA (4 falhas no codigo engessado):")

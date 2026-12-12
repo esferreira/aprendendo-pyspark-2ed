@@ -1,0 +1,7 @@
+# Discussão — Capítulo 17: Código de produção, testes e visualizações rápidas
+
+## Resumo dos aprendizados executados
+1. **Transformações puras com `DataFrame.transform` (`ex01`):** funções com assinatura `(df: DataFrame, ...) -> DataFrame` desacoplam regras de negócio de leitura/gravação, permitindo testar múltiplos perfis (`dev` vs. `prod`) em milissegundos sem precisar de disco ou rede.
+2. **Testes oficiais sem `.toPandas()` (`ex02` e `ex05`):** `pyspark.testing.assertSchemaEqual` e `assertDataFrameEqual` validam tipos, nulabilidade (`ignoreNullable`), ordem independente (`checkRowOrder=False`) e tolerância numérica (`rtol`/`atol`) exibindo um *diff* claro quando há divergência — evitando falsos negativos de `toPandas().equals()` e riscos de OOM no *driver*.
+3. **Exploração visual nativa no Spark 4.3 (`ex03`):** `df.plot.bar(...)` e `df.plot.hist(...)` geram figuras `plotly` direto do `DataFrame` (limitadas por `spark.sql.pyspark.plotting.max_rows` sem precisar de `.collect()` manual). Requer o pacote `plotly` instalado (incluso no grupo `notebook` via `uv sync --all-extras`).
+4. **Configuração tipada, logs JSON e CI (`ex04`):** concentrar parâmetros em uma `dataclass` carregada por ambiente e registrar eventos estruturados em JSON com `logging` prepara o projeto para rodar de forma reprodutível no GitHub Actions (`setup-java` 21, `uv sync --all-extras --frozen`, `pytest --gabarito -v`).

@@ -35,6 +35,10 @@ def test_cap20_ex01_ex02_ex03_ex05(spark) -> None:
     r1 = ex01_desafio_top_n_e_empate.demonstrar_top_n_com_empate(spark)
     assert len(r1["top2_row_number"]) == 4
     assert len(r1["top2_dense_rank"]) == 5  # inclui Mouse Pro + Teclado Mec empatados em 2o lugar
+    assert r1["drk_com_produto_empate"] == [
+        {"produto": "Mouse Pro", "drk_com_produto": 2},
+        {"produto": "Teclado Mec", "drk_com_produto": 3},
+    ]
 
     r2 = ex02_desafio_join_explosao_e_nulos.demonstrar_join_e_nulos(spark)
     assert r2["qtd_explodida"] == 4

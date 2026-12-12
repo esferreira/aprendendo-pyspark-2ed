@@ -32,6 +32,7 @@ def demonstrar_top_n_com_empate(spark: SparkSession) -> dict[str, object]:
         df_valido.withColumn("rn", F.row_number().over(w_rn))
         .withColumn("rk", F.rank().over(w_rank))
         .withColumn("drk", F.dense_rank().over(w_rank))
+        .withColumn("drk_com_produto", F.dense_rank().over(w_rn))
     ).cache()
 
     try:
@@ -50,8 +51,14 @@ def demonstrar_top_n_com_empate(spark: SparkSession) -> dict[str, object]:
                 "rn": int(r["rn"]),
                 "rk": int(r["rk"]),
                 "drk": int(r["drk"]),
+                "drk_com_produto": int(r["drk_com_produto"]),
             }
             for r in ranqueado.filter(F.col("categoria") == "Eletronicos").orderBy("rn").collect()
+        ]
+        drk_com_produto_empate = [
+            {"produto": x["produto"], "drk_com_produto": x["drk_com_produto"]}
+            for x in eletronicos_ranks
+            if x["receita"] == "1200.00"
         ]
     finally:
         ranqueado.unpersist()
@@ -60,6 +67,7 @@ def demonstrar_top_n_com_empate(spark: SparkSession) -> dict[str, object]:
         "linhas_entrada": int(df.count()),
         "linhas_validas": int(df_valido.count()),
         "eletronicos_ranks": eletronicos_ranks,
+        "drk_com_produto_empate": drk_com_produto_empate,
         "top2_row_number": top2_rn,
         "top2_dense_rank": top2_dense,
     }
@@ -75,6 +83,7 @@ def main() -> None:
             print(f"  {linha}")
         print(f"Filtro row_number <= 2 ({len(res['top2_row_number'])} itens) : {res['top2_row_number']}")
         print(f"Filtro dense_rank <= 2 ({len(res['top2_dense_rank'])} itens) : {res['top2_dense_rank']}")
+        print(f"dense_rank COM produto na janela  : {res['drk_com_produto_empate']}")
     finally:
         spark.stop()
 

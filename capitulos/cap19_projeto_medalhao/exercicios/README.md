@@ -25,11 +25,11 @@ Escreva uma funcao pura (`DataFrame -> DataFrame`) que receba `df_bronze` conten
 
 Dado `df_dedup` (ja deduplicado) e a dimensao `df_clientes`:
 1. Padronize `categoria` (`F.initcap(F.trim("categoria_raw"))`) e `uf` (`F.upper(F.trim("uf_raw"))`).
-2. Converta `qtd_str` e `valor_unit_str` com **`F.expr("try_cast(...)")`** (`INT` e `DOUBLE`) para nao abortar o lote inteiro sob modo ANSI.
+2. Converta `qtd_str` para `INT` e `valor_unit_str` para **`DECIMAL(18, 2)`** com **`F.expr("try_cast(...)")`** para preservar precisao monetaria (Cap. 5) sem abortar o lote sob modo ANSI.
 3. Enriqueça com **`df_dedup.join(F.broadcast(df_clientes), on="id_cliente", how="left")`**.
 4. Separe em `(df_prata, df_quarentena)`:
    - Vai para `df_quarentena` (com coluna `motivo_rejeicao`: `"VALOR_INVALIDO"`, `"QTD_INVALIDA"` ou `"CLIENTE_INEXISTENTE"`) todo registro invalido ou com cliente inexistente;
-   - Vai para `df_prata` todo registro valido, acrescentando `valor_total = F.round(F.col("qtd") * F.col("valor_unit"), 2)` e selecionando exatamente as colunas de `SCHEMA_PRATA`.
+   - Vai para `df_prata` todo registro valido, acrescentando `valor_total = (F.col("qtd") * F.col("valor_unit")).cast(DecimalType(18, 2))` e selecionando exatamente as colunas de `SCHEMA_PRATA`.
 
 ---
 

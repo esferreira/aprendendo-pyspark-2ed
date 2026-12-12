@@ -7,7 +7,7 @@ import json
 import logging
 
 from pyspark.sql import DataFrame, SparkSession, Window, functions as F
-from pyspark.sql.types import DoubleType, IntegerType, LongType, StringType, StructField, StructType
+from pyspark.sql.types import DecimalType, IntegerType, LongType, StringType, StructField, StructType
 
 
 @dataclass(frozen=True)
@@ -17,7 +17,7 @@ class ConfigMedalhao:
     ambiente: str = "prod"
     lote_id: str = "2026-06"
     origem: str = "erp_pedidos"
-    max_taxa_rejeicao: float = 0.20
+    max_taxa_rejeicao: float = 0.10
     particoes_shuffle: int = 4
 
 
@@ -31,8 +31,8 @@ SCHEMA_PRATA = StructType(
         StructField("regiao", StringType(), False),
         StructField("segmento", StringType(), False),
         StructField("qtd", IntegerType(), True),
-        StructField("valor_unit", DoubleType(), True),
-        StructField("valor_total", DoubleType(), True),
+        StructField("valor_unit", DecimalType(18, 2), True),
+        StructField("valor_total", DecimalType(18, 2), True),
         StructField("ano_mes", StringType(), True),
         StructField("ts_atualizacao", StringType(), True),
         StructField("_lote_id", StringType(), False),
@@ -46,8 +46,8 @@ SCHEMA_OURO = StructType(
         StructField("categoria", StringType(), True),
         StructField("qtd_pedidos", LongType(), False),
         StructField("clientes_unicos", LongType(), False),
-        StructField("receita_bruta", DoubleType(), True),
-        StructField("ticket_medio", DoubleType(), True),
+        StructField("receita_bruta", DecimalType(18, 2), True),
+        StructField("ticket_medio", DecimalType(18, 2), True),
     ]
 )
 
@@ -180,13 +180,13 @@ def refinar_prata_e_quarentena(
         df_dedup.withColumn("categoria", F.initcap(F.trim(F.col("categoria_raw"))))
         .withColumn("uf", F.upper(F.trim(F.col("uf_raw"))))
         .withColumn("qtd", F.expr("try_cast(qtd_str AS INT)"))
-        .withColumn("valor_unit", F.expr("try_cast(valor_unit_str AS DOUBLE)"))
+        .withColumn("valor_unit", F.expr("try_cast(valor_unit_str AS DECIMAL(18, 2))"))
     )
 
     enriquecido = tipado.join(F.broadcast(df_clientes), on="id_cliente", how="left")
 
     motivo = (
-        F.when(F.col("valor_unit").isNull() | (F.col("valor_unit") <= F.lit(0.0)), F.lit("VALOR_INVALIDO"))
+        F.when(F.col("valor_unit").isNull() | (F.col("valor_unit") <= F.lit(0)), F.lit("VALOR_INVALIDO"))
         .when(F.col("qtd").isNull() | (F.col("qtd") <= F.lit(0)), F.lit("QTD_INVALIDA"))
         .when(F.col("regiao").isNull(), F.lit("CLIENTE_INEXISTENTE"))
         .otherwise(F.lit(None).cast(StringType()))
@@ -207,7 +207,7 @@ def refinar_prata_e_quarentena(
 
     df_prata = (
         classificado.filter(F.col("motivo_rejeicao").isNull())
-        .withColumn("valor_total", F.round(F.col("qtd") * F.col("valor_unit"), 2))
+        .withColumn("valor_total", (F.col("qtd") * F.col("valor_unit")).cast(DecimalType(18, 2)))
         .select(
             "id_pedido",
             "id_evento",
@@ -228,14 +228,14 @@ def refinar_prata_e_quarentena(
 
 
 def agregar_ouro_faturamento(df_prata: DataFrame) -> DataFrame:
-    """Camada Ouro: produto analitico agregado por mes, regiao e categoria."""
+    """Camada Ouro: produto analitico agregado por mes, regiao e categoria com tipos decimais exatos."""
     return (
         df_prata.groupBy("ano_mes", "regiao", "categoria")
         .agg(
             F.count("*").alias("qtd_pedidos"),
             F.countDistinct("id_cliente").alias("clientes_unicos"),
-            F.round(F.sum("valor_total"), 2).alias("receita_bruta"),
-            F.round(F.avg("valor_total"), 2).alias("ticket_medio"),
+            F.sum("valor_total").cast(DecimalType(18, 2)).alias("receita_bruta"),
+            F.round(F.avg("valor_total"), 2).cast(DecimalType(18, 2)).alias("ticket_medio"),
         )
         .orderBy("ano_mes", "regiao", "categoria")
     )
@@ -248,10 +248,11 @@ def reconciliar_e_registrar_lote(
     n_quarentena: int,
     cfg: ConfigMedalhao,
     logger: logging.Logger | None = None,
+    bloquear_por_rejeicao: bool = True,
 ) -> dict[str, object]:
-    """Verifica balanco contabil estrito entre Bronze, duplicatas, Prata e Quarentena."""
+    """Verifica balanco apos deduplicacao (n_dedup == n_prata + n_quarentena) e bloqueia se taxa exceder teto."""
     n_duplicatas = int(n_bronze) - int(n_dedup)
-    fechamento_ok = int(n_bronze) == (n_duplicatas + int(n_prata) + int(n_quarentena))
+    fechamento_ok = int(n_dedup) == (int(n_prata) + int(n_quarentena))
     taxa_rejeicao = round(int(n_quarentena) / max(int(n_dedup), 1), 4)
     aprovado = fechamento_ok and taxa_rejeicao <= cfg.max_taxa_rejeicao
 
@@ -261,16 +262,22 @@ def reconciliar_e_registrar_lote(
         "lote_id": cfg.lote_id,
         "n_bronze": int(n_bronze),
         "n_duplicatas_removidas": int(n_duplicatas),
+        "n_dedup": int(n_dedup),
         "n_prata": int(n_prata),
         "n_quarentena": int(n_quarentena),
         "fechamento_ok": fechamento_ok,
         "taxa_rejeicao": taxa_rejeicao,
+        "max_taxa_rejeicao": cfg.max_taxa_rejeicao,
         "qualidade_aprovada": aprovado,
     }
     if logger is not None:
         logger.info(json.dumps(resumo, sort_keys=True))
     if not fechamento_ok:
         raise AssertionError(
-            f"Reconciliacao falhou: bronze={n_bronze} != dup={n_duplicatas} + prata={n_prata} + quarentena={n_quarentena}"
+            f"Reconciliacao falhou apos dedup: n_dedup={n_dedup} != n_prata={n_prata} + n_quarentena={n_quarentena}"
+        )
+    if bloquear_por_rejeicao and taxa_rejeicao > cfg.max_taxa_rejeicao:
+        raise ValueError(
+            f"Publicacao da Ouro bloqueada: taxa_rejeicao={taxa_rejeicao:.2%} excedeu max_taxa_rejeicao={cfg.max_taxa_rejeicao:.2%}"
         )
     return resumo

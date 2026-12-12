@@ -1,4 +1,4 @@
-"""Exemplo 3 do Cap. 19: Camada Ouro, reconciliacao contabil, assertDataFrameEqual e log JSON."""
+"""Exemplo 3 do Cap. 19: Camada Ouro, reconciliacao contabil, bloqueio por taxa de rejeicao e log JSON."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from capitulos.cap19_projeto_medalhao.exemplos._medalhao_core import (
 
 
 def executar_ouro_e_reconciliacao(spark: SparkSession, n_base: int = 40_000) -> dict[str, object]:
-    """Executa esteira ponta a ponta Bronze -> Prata -> Ouro com reconciliacao e log estruturado."""
+    """Executa esteira ponta a ponta e prova tambem o bloqueio da Ouro quando rejeicao excede teto."""
     cfg = ConfigMedalhao(ambiente="prod", lote_id="2026-06", max_taxa_rejeicao=0.10)
     buf = io.StringIO()
     logger = logging.getLogger("cap19.medalhao.prod")
@@ -56,19 +56,18 @@ def executar_ouro_e_reconciliacao(spark: SparkSession, n_base: int = 40_000) -> 
             n_prata = int(df_prata.count())
             n_quarentena = int(df_quarentena.count())
 
+            resumo = reconciliar_e_registrar_lote(n_bronze, n_dedup, n_prata, n_quarentena, cfg, logger)
             df_ouro = agregar_ouro_faturamento(df_prata).cache()
             try:
                 assertSchemaEqual(df_ouro.schema, SCHEMA_OURO, ignoreNullable=True)
-                resumo = reconciliar_e_registrar_lote(n_bronze, n_dedup, n_prata, n_quarentena, cfg, logger)
-
-                receita_total = float(df_ouro.agg(F.round(F.sum("receita_bruta"), 2)).first()[0])
+                receita_total = float(df_ouro.agg(F.sum("receita_bruta")).first()[0])
                 amostra_ouro = [
                     {
                         "ano_mes": str(r["ano_mes"]),
                         "regiao": str(r["regiao"]),
                         "categoria": str(r["categoria"]),
                         "qtd_pedidos": int(r["qtd_pedidos"]),
-                        "receita_bruta": float(r["receita_bruta"]),
+                        "receita_bruta": str(r["receita_bruta"]),
                     }
                     for r in df_ouro.limit(3).collect()
                 ]
@@ -79,12 +78,26 @@ def executar_ouro_e_reconciliacao(spark: SparkSession, n_base: int = 40_000) -> 
     finally:
         df_bronze.unpersist()
 
+    # Caso de lote rejeitado (48% em Quarentena > teto de 10%): publicacao da Ouro e bloqueada
+    erro_bloqueio_48 = ""
+    try:
+        reconciliar_e_registrar_lote(
+            n_bronze=10_500,
+            n_dedup=10_000,
+            n_prata=5_200,
+            n_quarentena=4_800,
+            cfg=ConfigMedalhao(ambiente="prod", lote_id="2026-07-sujo", max_taxa_rejeicao=0.10),
+        )
+    except ValueError as exc:
+        erro_bloqueio_48 = str(exc)
+
     return {
         "reconciliacao": resumo,
         "linhas_ouro": int(len(amostra_ouro)),
         "receita_total_ouro": receita_total,
         "amostra_ouro": amostra_ouro,
         "log_emitido": buf.getvalue().strip(),
+        "erro_bloqueio_48": erro_bloqueio_48,
     }
 
 
@@ -94,13 +107,15 @@ def main() -> None:
         res = executar_ouro_e_reconciliacao(spark)
         rec = res["reconciliacao"]
         print(
-            f"Reconciliacao: bronze={rec['n_bronze']} | dup={rec['n_duplicatas_removidas']} "
-            f"+ prata={rec['n_prata']} + quarentena={rec['n_quarentena']} | fechamento_ok={rec['fechamento_ok']}"
+            f"Reconciliacao: bronze={rec['n_bronze']} | dedup={rec['n_dedup']} "
+            f"(dup={rec['n_duplicatas_removidas']}) == prata={rec['n_prata']} + quarentena={rec['n_quarentena']} "
+            f"| fechamento_ok={rec['fechamento_ok']}"
         )
-        print(f"Taxa de rejeicao : {rec['taxa_rejeicao']} (aprovada={rec['qualidade_aprovada']})")
-        print(f"Receita total Ouro: {res['receita_total_ouro']:.2f}")
+        print(f"Taxa de rejeicao : {rec['taxa_rejeicao']} <= {rec['max_taxa_rejeicao']} (aprovada={rec['qualidade_aprovada']})")
+        print(f"Receita total Ouro: {res['receita_total_ouro']:.2f} (Decimal(18,2))")
         print(f"Amostra Ouro     : {res['amostra_ouro']}")
         print(f"Log estruturado  : {res['log_emitido']}")
+        print(f"Gate de qualidade (lote 48% sujo): ValueError -> {res['erro_bloqueio_48']}")
     finally:
         spark.stop()
 

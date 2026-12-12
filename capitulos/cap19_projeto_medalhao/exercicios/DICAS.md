@@ -5,7 +5,7 @@
 - Construa `Window.partitionBy("id_pedido").orderBy(F.desc("ts_atualizacao"), F.desc("id_evento"))`, aplique `F.row_number().over(janela)`, filtre `== 1` e remova a coluna temporaria.
 
 ## 🟡 Aplicacao (`separar_prata_e_quarentena`)
-- `F.expr("try_cast(qtd_str AS INT)")` e `F.expr("try_cast(valor_unit_str AS DOUBLE)")` retornam `NULL` em strings invalidas (`"ERRO_VALOR"`) mesmo com ANSI ligado no Spark `4.3.0`.
+- `F.expr("try_cast(qtd_str AS INT)")` e `F.expr("try_cast(valor_unit_str AS DECIMAL(18, 2))")` retornam `NULL` em strings invalidas (`"ERRO_VALOR"`) mesmo com ANSI ligado no Spark `4.3.0`, preservando exatidao monetaria.
 - Faça `left` join com `F.broadcast(df_clientes)` antes de classificar `motivo_rejeicao`, garantindo que `CLI-9999` receba `"CLIENTE_INEXISTENTE"` na Quarentena em vez de sumir com `inner` join.
 
 ## 🔴 Desafio (`executar_medalhao_ponta_a_ponta`)

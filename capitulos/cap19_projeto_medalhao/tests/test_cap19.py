@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 
+from pyspark.sql.types import DecimalType
 import pytest
 
 from aprendendo_pyspark.testes import carregar_alvo_exercicio, chamar_exercicio
@@ -21,6 +22,8 @@ from capitulos.cap19_projeto_medalhao.exemplos import (
 )
 from capitulos.cap19_projeto_medalhao.exemplos._medalhao_core import (
     ConfigMedalhao,
+    SCHEMA_OURO,
+    SCHEMA_PRATA,
     gerar_dimensao_clientes,
     gerar_lote_bruto_sujo,
     ingerir_bronze,
@@ -58,10 +61,15 @@ def test_cap19_ex01_ex02_ex03_ex05_em_memoria(spark) -> None:
     rec = r3["reconciliacao"]
     assert rec["fechamento_ok"] is True
     assert rec["qualidade_aprovada"] is True
+    assert "Publicacao da Ouro bloqueada" in str(r3["erro_bloqueio_48"])
+
+    assert isinstance(SCHEMA_PRATA["valor_total"].dataType, DecimalType)
+    assert isinstance(SCHEMA_OURO["receita_bruta"].dataType, DecimalType)
 
     r5 = ex05_quebre_e_desconfie_da_ia.executar_quebras_e_ia(spark)
     assert "CAST_INVALID_INPUT" in str(r5["erro_ansi_cast"])
-    assert r5["n_apos_inner"] == 3
+    assert r5["n_apos_inner"] == 2
+    assert "AssertionError" in str(r5["erro_reconciliacao_inner"])
     assert r5["receita_ped01_sem_dedup"] == 350.0
     assert r5["valor_ia_dropdup"] == 100.0
     assert r5["valor_auditado"] == 250.0
@@ -124,3 +132,8 @@ def test_vermelho_executar_medalhao_ponta_a_ponta(spark, modulo_alvo) -> None:
     assert rec["n_quarentena"] == 60
     assert rec["fechamento_ok"] is True
     assert json.loads(buf.getvalue().strip())["qualidade_aprovada"] is True
+
+    # Valida que lote acima do teto max_taxa_rejeicao=0.05 dispara ValueError bloqueando a Ouro
+    cfg_estrito = ConfigMedalhao(ambiente="test", lote_id="2026-06-estrito", max_taxa_rejeicao=0.05)
+    with pytest.raises(ValueError, match="Publicacao da Ouro bloqueada"):
+        chamar_exercicio(mod.executar_medalhao_ponta_a_ponta, "🔴 Desafio (bloqueio)", arq, df_raw, df_clientes, cfg_estrito, logger)

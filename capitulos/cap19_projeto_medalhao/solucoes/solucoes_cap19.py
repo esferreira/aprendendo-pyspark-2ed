@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from pyspark.sql import DataFrame, Window, functions as F
-from pyspark.sql.types import StringType
+from pyspark.sql.types import DecimalType, StringType
 from pyspark.testing import assertSchemaEqual
 
 from capitulos.cap19_projeto_medalhao.exemplos._medalhao_core import (
@@ -32,16 +32,16 @@ def separar_prata_e_quarentena(
     df_dedup: DataFrame,
     df_clientes: DataFrame,
 ) -> tuple[DataFrame, DataFrame]:
-    """[AMARELO] Tipa com try_cast, enriquece via broadcast left join e roteia invalidos para Quarentena."""
+    """[AMARELO] Tipa dinheiro em Decimal(18,2) com try_cast, enriquece via broadcast left join e roteia invalidos."""
     tipado = (
         df_dedup.withColumn("categoria", F.initcap(F.trim(F.col("categoria_raw"))))
         .withColumn("uf", F.upper(F.trim(F.col("uf_raw"))))
         .withColumn("qtd", F.expr("try_cast(qtd_str AS INT)"))
-        .withColumn("valor_unit", F.expr("try_cast(valor_unit_str AS DOUBLE)"))
+        .withColumn("valor_unit", F.expr("try_cast(valor_unit_str AS DECIMAL(18, 2))"))
     )
     enriquecido = tipado.join(F.broadcast(df_clientes), on="id_cliente", how="left")
     motivo = (
-        F.when(F.col("valor_unit").isNull() | (F.col("valor_unit") <= F.lit(0.0)), F.lit("VALOR_INVALIDO"))
+        F.when(F.col("valor_unit").isNull() | (F.col("valor_unit") <= F.lit(0)), F.lit("VALOR_INVALIDO"))
         .when(F.col("qtd").isNull() | (F.col("qtd") <= F.lit(0)), F.lit("QTD_INVALIDA"))
         .when(F.col("regiao").isNull(), F.lit("CLIENTE_INEXISTENTE"))
         .otherwise(F.lit(None).cast(StringType()))
@@ -61,7 +61,7 @@ def separar_prata_e_quarentena(
     )
     df_prata = (
         classificado.filter(F.col("motivo_rejeicao").isNull())
-        .withColumn("valor_total", F.round(F.col("qtd") * F.col("valor_unit"), 2))
+        .withColumn("valor_total", (F.col("qtd") * F.col("valor_unit")).cast(DecimalType(18, 2)))
         .select(
             "id_pedido",
             "id_evento",
@@ -87,7 +87,7 @@ def executar_medalhao_ponta_a_ponta(
     cfg: ConfigMedalhao,
     logger: logging.Logger,
 ) -> dict[str, object]:
-    """[VERMELHO] Orquestra Bronze -> Prata/Quarentena -> Ouro com assertSchemaEqual e reconciliacao."""
+    """[VERMELHO] Orquestra Bronze -> Prata/Quarentena -> Ouro com assertSchemaEqual e bloqueio por qualidade."""
     df_bronze = ingerir_bronze(df_raw, lote_id=cfg.lote_id, origem=cfg.origem).cache()
     try:
         n_bronze = int(df_bronze.count())
@@ -100,9 +100,9 @@ def executar_medalhao_ponta_a_ponta(
             try:
                 n_prata = int(df_prata.count())
                 n_quarentena = int(df_quarentena.count())
+                rec = reconciliar_e_registrar_lote(n_bronze, n_dedup, n_prata, n_quarentena, cfg, logger)
                 df_ouro = agregar_ouro_faturamento(df_prata)
                 assertSchemaEqual(df_ouro.schema, SCHEMA_OURO, ignoreNullable=True)
-                rec = reconciliar_e_registrar_lote(n_bronze, n_dedup, n_prata, n_quarentena, cfg, logger)
             finally:
                 df_prata.unpersist()
         finally:

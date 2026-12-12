@@ -42,10 +42,7 @@ display(spark.table(f"{cat}.aprendendo_pyspark.resumo_pedidos"))
 
 dbutils.widgets.text("uf", "SP", "UF Filtro")
 print("widget uf:", dbutils.widgets.get("uf"))
-for nome, fn in [
-    ("sparkContext", lambda: spark.sparkContext),
-    ("df.rdd", lambda: resumo.rdd),
-]:
+for nome, fn in [("sparkContext", lambda: spark.sparkContext), ("df.rdd", lambda: resumo.rdd)]:
     try:
         fn()
     except Exception as e:

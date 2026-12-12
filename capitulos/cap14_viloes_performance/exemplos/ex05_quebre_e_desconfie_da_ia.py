@@ -167,6 +167,7 @@ def executar_quebras_e_ia(
         med_sem_cache = round(statistics.median(tempos["sem_cache"]), 3)
         med_aqe = round(statistics.median(tempos["aqe_on"]), 3)
         med_aud = round(statistics.median(tempos["auditada"]), 3)
+        final_aqe_on = planos["aqe_on"].split("+- == Initial Plan ==")[0]
         return {
             "memoria_cache_bruto_bytes": int(mem_bruto),
             "memoria_cache_enxuto_bytes": int(mem_enxuto),
@@ -176,6 +177,8 @@ def executar_quebras_e_ia(
             "exchanges_sem_cache": contar_exchanges_final(planos["sem_cache"]),
             "exchanges_aqe_on": contar_exchanges_final(planos["aqe_on"]),
             "exchanges_auditada": contar_exchanges_final(planos["auditada"]),
+            "aqe_on_tem_coalesced": "AQEShuffleRead coalesced" in final_aqe_on,
+            "aqe_on_tem_skew": ("isSkew=true" in final_aqe_on) or ("skew" in final_aqe_on.lower()),
             "tempos_ia": tempos["ia"],
             "tempos_sem_cache": tempos["sem_cache"],
             "tempos_aqe_on": tempos["aqe_on"],
@@ -236,8 +239,14 @@ def main() -> None:
             f"Fator AQE_ON vs Auditada={res['fator_aqe_vs_auditada']:.2f}x | "
             f"Totais identicos={res['totais_identicos']}"
         )
+        print(
+            f"   AQE_ON plano: coalesced={res['aqe_on_tem_coalesced']} | isSkew={res['aqe_on_tem_skew']}"
+        )
+        print("\n--- Plano fisico AQE_ON (trecho) ---")
+        for linha in str(res["plano_aqe_on"]).split("+- == Initial Plan ==")[0].splitlines()[:14]:
+            print(f"  {linha}")
         print("\n--- Plano fisico Auditada (trecho) ---")
-        for linha in str(res["plano_auditada"]).splitlines()[:10]:
+        for linha in str(res["plano_auditada"]).split("+- == Initial Plan ==")[0].splitlines()[:12]:
             print(f"  {linha}")
     finally:
         spark.stop()
